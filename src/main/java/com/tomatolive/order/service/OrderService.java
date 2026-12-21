@@ -5,13 +5,17 @@ import com.tomatolive.common.exception.ResourceNotFoundException;
 import com.tomatolive.order.entity.Order;
 import com.tomatolive.order.entity.OrderStatus;
 import com.tomatolive.order.repository.OrderRepository;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.Optional;
 
 @Service
 public class OrderService {
+
+    private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 128;
 
     private final OrderRepository orderRepository;
 
@@ -19,15 +23,64 @@ public class OrderService {
         this.orderRepository = orderRepository;
     }
 
-    @Transactional
     public Order createOrder(BigDecimal total) {
+        return createOrder(total, null);
+    }
+
+    public Order createOrder(BigDecimal total, String rawIdempotencyKey) {
+        String idempotencyKey = normalizeIdempotencyKey(rawIdempotencyKey);
+
+        if (idempotencyKey != null) {
+            Optional<Order> existing = orderRepository.findByIdempotencyKey(idempotencyKey);
+            if (existing.isPresent()) {
+                return validateAndReturnExisting(existing.get(), total);
+            }
+        }
 
         Order order = new Order();
-
         order.setStatus(OrderStatus.PLACED);
         order.setTotal(total);
+        order.setIdempotencyKey(idempotencyKey);
 
-        return orderRepository.save(order);
+        if (idempotencyKey == null) {
+            return orderRepository.save(order);
+        }
+
+        // Intentionally outside an outer @Transactional so that if two concurrent requests
+        // race on the same Idempotency-Key, the loser catches DataIntegrityViolationException
+        // and reads the winner's committed row in a fresh transaction.
+        try {
+            return orderRepository.saveAndFlush(order);
+        } catch (DataIntegrityViolationException ex) {
+            Order winner = orderRepository.findByIdempotencyKey(idempotencyKey)
+                    .orElseThrow(() -> ex);
+            return validateAndReturnExisting(winner, total);
+        }
+    }
+
+    private String normalizeIdempotencyKey(String rawKey) {
+        if (rawKey == null) {
+            return null;
+        }
+        String trimmed = rawKey.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        if (trimmed.length() > MAX_IDEMPOTENCY_KEY_LENGTH) {
+            throw new IllegalArgumentException(
+                    "Idempotency-Key must not exceed " + MAX_IDEMPOTENCY_KEY_LENGTH + " characters"
+            );
+        }
+        return trimmed;
+    }
+
+    private Order validateAndReturnExisting(Order existing, BigDecimal requestedTotal) {
+        if (existing.getTotal().compareTo(requestedTotal) != 0) {
+            throw new IllegalStateException(
+                    "Idempotency-Key already used with a different order total"
+            );
+        }
+        return existing;
     }
 
     @Transactional(readOnly = true)

@@ -8,9 +8,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import java.math.BigDecimal;
 import java.util.Optional;
@@ -37,7 +39,89 @@ class OrderServiceTest {
 
         assertEquals(OrderStatus.PLACED, created.getStatus());
         assertEquals(total, created.getTotal());
+        assertNull(created.getIdempotencyKey());
         verify(orderRepository).save(any(Order.class));
+    }
+
+    @Test
+    void createOrder_treatsBlankIdempotencyKeyAsNull() {
+        BigDecimal total = new BigDecimal("200.00");
+        when(orderRepository.save(any(Order.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Order created = orderService.createOrder(total, "   ");
+
+        assertNull(created.getIdempotencyKey());
+        verify(orderRepository, never()).findByIdempotencyKey(anyString());
+        verify(orderRepository).save(any(Order.class));
+    }
+
+    @Test
+    void createOrder_withNewIdempotencyKeySavesTrimmedKey() {
+        BigDecimal total = new BigDecimal("450.00");
+        when(orderRepository.findByIdempotencyKey("key-123")).thenReturn(Optional.empty());
+        when(orderRepository.saveAndFlush(any(Order.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Order created = orderService.createOrder(total, "  key-123  ");
+
+        ArgumentCaptor<Order> captor = ArgumentCaptor.forClass(Order.class);
+        verify(orderRepository).saveAndFlush(captor.capture());
+        assertEquals("key-123", captor.getValue().getIdempotencyKey());
+        assertEquals(OrderStatus.PLACED, created.getStatus());
+    }
+
+    @Test
+    void createOrder_withDuplicateIdempotencyKeyAndSameTotalReturnsExisting() {
+        Order existing = orderWithStatus(OrderStatus.PLACED, "450.00");
+        existing.setIdempotencyKey("key-123");
+        when(orderRepository.findByIdempotencyKey("key-123")).thenReturn(Optional.of(existing));
+
+        // 450.0 vs 450.00 tests numeric compareTo equality instead of BigDecimal.equals
+        Order result = orderService.createOrder(new BigDecimal("450.0"), "key-123");
+
+        assertSame(existing, result);
+        verify(orderRepository, never()).save(any(Order.class));
+        verify(orderRepository, never()).saveAndFlush(any(Order.class));
+    }
+
+    @Test
+    void createOrder_withDuplicateIdempotencyKeyAndDifferentTotalThrowsConflict() {
+        Order existing = orderWithStatus(OrderStatus.PLACED, "450.00");
+        existing.setIdempotencyKey("key-123");
+        when(orderRepository.findByIdempotencyKey("key-123")).thenReturn(Optional.of(existing));
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> orderService.createOrder(new BigDecimal("500.00"), "key-123")
+        );
+        verify(orderRepository, never()).saveAndFlush(any(Order.class));
+    }
+
+    @Test
+    void createOrder_handlesConcurrentRaceOnIdempotencyKey() {
+        Order winner = orderWithStatus(OrderStatus.PLACED, "450.00");
+        winner.setIdempotencyKey("race-key");
+        when(orderRepository.findByIdempotencyKey("race-key"))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(winner));
+        when(orderRepository.saveAndFlush(any(Order.class)))
+                .thenThrow(new DataIntegrityViolationException("duplicate key"));
+
+        Order result = orderService.createOrder(new BigDecimal("450.00"), "race-key");
+
+        assertSame(winner, result);
+        verify(orderRepository, times(2)).findByIdempotencyKey("race-key");
+    }
+
+    @Test
+    void createOrder_rejectsTooLongIdempotencyKey() {
+        String tooLongKey = "a".repeat(129);
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> orderService.createOrder(new BigDecimal("100.00"), tooLongKey)
+        );
+        verify(orderRepository, never()).findByIdempotencyKey(anyString());
+        verify(orderRepository, never()).save(any(Order.class));
     }
 
     @Test

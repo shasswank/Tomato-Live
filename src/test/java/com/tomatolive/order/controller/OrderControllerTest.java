@@ -32,7 +32,7 @@ class OrderControllerTest {
     @Test
     void createOrder_returnsCreatedOrderResponse() throws Exception {
         Order order = orderWithId(1L, OrderStatus.PLACED, "450.00");
-        when(orderService.createOrder(new BigDecimal("450.00"))).thenReturn(order);
+        when(orderService.createOrder(new BigDecimal("450.00"), null)).thenReturn(order);
 
         mockMvc.perform(post("/api/orders")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -41,6 +41,50 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.id").value(1))
                 .andExpect(jsonPath("$.status").value("PLACED"))
                 .andExpect(jsonPath("$.total").value(450.00));
+    }
+
+    @Test
+    void createOrder_forwardsIdempotencyKeyHeader() throws Exception {
+        Order order = orderWithId(7L, OrderStatus.PLACED, "450.00");
+        when(orderService.createOrder(new BigDecimal("450.00"), "req-abc-123")).thenReturn(order);
+
+        mockMvc.perform(post("/api/orders")
+                        .header("Idempotency-Key", "req-abc-123")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"total\": 450.00}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(7))
+                .andExpect(jsonPath("$.status").value("PLACED"))
+                .andExpect(jsonPath("$.total").value(450.00));
+    }
+
+    @Test
+    void createOrder_returnsConflictOnIdempotencyKeyPayloadMismatch() throws Exception {
+        when(orderService.createOrder(new BigDecimal("500.00"), "req-abc-123"))
+                .thenThrow(new IllegalStateException("Idempotency-Key already used with a different order total"));
+
+        mockMvc.perform(post("/api/orders")
+                        .header("Idempotency-Key", "req-abc-123")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"total\": 500.00}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.message").value("Idempotency-Key already used with a different order total"));
+    }
+
+    @Test
+    void createOrder_returnsBadRequestOnInvalidIdempotencyKey() throws Exception {
+        String tooLong = "x".repeat(129);
+        when(orderService.createOrder(new BigDecimal("450.00"), tooLong))
+                .thenThrow(new IllegalArgumentException("Idempotency-Key must not exceed 128 characters"));
+
+        mockMvc.perform(post("/api/orders")
+                        .header("Idempotency-Key", tooLong)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"total\": 450.00}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("Idempotency-Key must not exceed 128 characters"));
     }
 
     @Test
