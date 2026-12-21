@@ -6,6 +6,7 @@ import com.tomatolive.order.dto.OrderResponse;
 import com.tomatolive.order.dto.UpdateOrderStatusRequest;
 import com.tomatolive.order.entity.Order;
 import com.tomatolive.order.service.OrderService;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
@@ -21,7 +22,7 @@ public class OrderController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public OrderResponse createOrder(@RequestBody CreateOrderRequest request) {
+    public OrderResponse createOrder(@Valid @RequestBody CreateOrderRequest request) {
         Order order = orderService.createOrder(request.total());
         return OrderResponse.from(order);
     }
@@ -35,7 +36,7 @@ public class OrderController {
     @PostMapping("/{id}/status")
     public OrderResponse updateOrderStatus(
             @PathVariable Long id,
-            @RequestBody UpdateOrderStatusRequest request
+            @Valid @RequestBody UpdateOrderStatusRequest request
     ) {
         Order order = orderService.updateOrderStatus(id, request.status());
         return OrderResponse.from(order);

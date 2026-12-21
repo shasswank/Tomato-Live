@@ -1,0 +1,128 @@
+package com.tomatolive.order.service;
+
+import com.tomatolive.common.exception.ResourceNotFoundException;
+import com.tomatolive.order.entity.Order;
+import com.tomatolive.order.entity.OrderStatus;
+import com.tomatolive.order.repository.OrderRepository;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.math.BigDecimal;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class OrderServiceTest {
+
+    @Mock
+    private OrderRepository orderRepository;
+
+    @InjectMocks
+    private OrderService orderService;
+
+    @Test
+    void createOrder_setsPlacedStatusAndTotal() {
+        BigDecimal total = new BigDecimal("450.00");
+        when(orderRepository.save(any(Order.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Order created = orderService.createOrder(total);
+
+        assertEquals(OrderStatus.PLACED, created.getStatus());
+        assertEquals(total, created.getTotal());
+        verify(orderRepository).save(any(Order.class));
+    }
+
+    @Test
+    void getOrderById_returnsOrderWhenFound() {
+        Order order = orderWithStatus(OrderStatus.PLACED, "250.00");
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        Order found = orderService.getOrderById(1L);
+
+        assertSame(order, found);
+    }
+
+    @Test
+    void getOrderById_throwsNotFoundWhenMissing() {
+        when(orderRepository.findById(99L)).thenReturn(Optional.empty());
+
+        ResourceNotFoundException ex = assertThrows(
+                ResourceNotFoundException.class,
+                () -> orderService.getOrderById(99L)
+        );
+        assertTrue(ex.getMessage().contains("99"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "PLACED, ACCEPTED",
+            "PLACED, CANCELLED",
+            "ACCEPTED, READY",
+            "ACCEPTED, CANCELLED",
+            "READY, PICKED_UP",
+            "PICKED_UP, DELIVERED"
+    })
+    void updateOrderStatus_allowsValidTransitions(OrderStatus from, OrderStatus to) {
+        Order order = orderWithStatus(from, "300.00");
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.save(order)).thenReturn(order);
+
+        Order updated = orderService.updateOrderStatus(1L, to);
+
+        assertEquals(to, updated.getStatus());
+        verify(orderRepository).save(order);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "PLACED, READY",
+            "PLACED, PICKED_UP",
+            "PLACED, DELIVERED",
+            "PLACED, PLACED",
+            "ACCEPTED, PLACED",
+            "ACCEPTED, DELIVERED",
+            "READY, CANCELLED",
+            "READY, DELIVERED",
+            "PICKED_UP, CANCELLED",
+            "DELIVERED, CANCELLED",
+            "DELIVERED, PLACED",
+            "CANCELLED, ACCEPTED"
+    })
+    void updateOrderStatus_rejectsInvalidTransitions(OrderStatus from, OrderStatus to) {
+        Order order = orderWithStatus(from, "300.00");
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        IllegalStateException ex = assertThrows(
+                IllegalStateException.class,
+                () -> orderService.updateOrderStatus(1L, to)
+        );
+        assertTrue(ex.getMessage().contains(from + " -> " + to));
+        verify(orderRepository, never()).save(any(Order.class));
+    }
+
+    @Test
+    void updateOrderStatus_throwsNotFoundWhenOrderMissing() {
+        when(orderRepository.findById(42L)).thenReturn(Optional.empty());
+
+        assertThrows(
+                ResourceNotFoundException.class,
+                () -> orderService.updateOrderStatus(42L, OrderStatus.ACCEPTED)
+        );
+        verify(orderRepository, never()).save(any(Order.class));
+    }
+
+    private Order orderWithStatus(OrderStatus status, String total) {
+        Order order = new Order();
+        order.setStatus(status);
+        order.setTotal(new BigDecimal(total));
+        return order;
+    }
+}

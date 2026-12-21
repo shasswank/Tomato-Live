@@ -1,0 +1,163 @@
+package com.tomatolive.order.controller;
+
+import com.tomatolive.common.exception.ResourceNotFoundException;
+import com.tomatolive.order.entity.Order;
+import com.tomatolive.order.entity.OrderStatus;
+import com.tomatolive.order.service.OrderService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.math.BigDecimal;
+
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(OrderController.class)
+class OrderControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockitoBean
+    private OrderService orderService;
+
+    @Test
+    void createOrder_returnsCreatedOrderResponse() throws Exception {
+        Order order = orderWithId(1L, OrderStatus.PLACED, "450.00");
+        when(orderService.createOrder(new BigDecimal("450.00"))).thenReturn(order);
+
+        mockMvc.perform(post("/api/orders")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"total\": 450.00}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.status").value("PLACED"))
+                .andExpect(jsonPath("$.total").value(450.00));
+    }
+
+    @Test
+    void createOrder_rejectsMissingTotal() throws Exception {
+        mockMvc.perform(post("/api/orders")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("Validation failed"))
+                .andExpect(jsonPath("$.details.total").value("total is required"));
+    }
+
+    @Test
+    void createOrder_rejectsNonPositiveTotal() throws Exception {
+        mockMvc.perform(post("/api/orders")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"total\": -10.00}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.details.total").value("total must be greater than 0"));
+    }
+
+    @Test
+    void createOrder_rejectsExcessDecimalPrecision() throws Exception {
+        mockMvc.perform(post("/api/orders")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"total\": 100.123}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.details.total").value("total must have at most 8 integer digits and 2 decimal places"));
+    }
+
+    @Test
+    void getOrderById_returnsOrderResponse() throws Exception {
+        Order order = orderWithId(5L, OrderStatus.READY, "320.50");
+        when(orderService.getOrderById(5L)).thenReturn(order);
+
+        mockMvc.perform(get("/api/orders/5"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(5))
+                .andExpect(jsonPath("$.status").value("READY"))
+                .andExpect(jsonPath("$.total").value(320.50));
+    }
+
+    @Test
+    void getOrderById_returnsNotFoundErrorResponse() throws Exception {
+        when(orderService.getOrderById(99L))
+                .thenThrow(new ResourceNotFoundException("Order not found with ID: 99"));
+
+        mockMvc.perform(get("/api/orders/99"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.error").value("Not Found"))
+                .andExpect(jsonPath("$.message").value("Order not found with ID: 99"))
+                .andExpect(jsonPath("$.path").value("/api/orders/99"));
+    }
+
+    @Test
+    void getOrderById_rejectsNonNumericId() throws Exception {
+        mockMvc.perform(get("/api/orders/abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.path").value("/api/orders/abc"));
+    }
+
+    @Test
+    void updateOrderStatus_returnsUpdatedOrderResponse() throws Exception {
+        Order order = orderWithId(1L, OrderStatus.ACCEPTED, "450.00");
+        when(orderService.updateOrderStatus(1L, OrderStatus.ACCEPTED)).thenReturn(order);
+
+        mockMvc.perform(post("/api/orders/1/status")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\": \"ACCEPTED\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.status").value("ACCEPTED"))
+                .andExpect(jsonPath("$.total").value(450.00));
+    }
+
+    @Test
+    void updateOrderStatus_rejectsMissingStatus() throws Exception {
+        mockMvc.perform(post("/api/orders/1/status")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.details.status").value("status is required"));
+    }
+
+    @Test
+    void updateOrderStatus_rejectsInvalidEnumValue() throws Exception {
+        mockMvc.perform(post("/api/orders/1/status")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\": \"FLYING\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("Malformed request body or invalid field value"));
+    }
+
+    @Test
+    void updateOrderStatus_returnsConflictOnInvalidTransition() throws Exception {
+        when(orderService.updateOrderStatus(1L, OrderStatus.DELIVERED))
+                .thenThrow(new IllegalStateException("Invalid order status transition: PLACED -> DELIVERED"));
+
+        mockMvc.perform(post("/api/orders/1/status")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\": \"DELIVERED\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.error").value("Conflict"))
+                .andExpect(jsonPath("$.message").value("Invalid order status transition: PLACED -> DELIVERED"))
+                .andExpect(jsonPath("$.path").value("/api/orders/1/status"));
+    }
+
+    private Order orderWithId(Long id, OrderStatus status, String total) {
+        Order order = new Order();
+        ReflectionTestUtils.setField(order, "id", id);
+        order.setStatus(status);
+        order.setTotal(new BigDecimal(total));
+        return order;
+    }
+}
