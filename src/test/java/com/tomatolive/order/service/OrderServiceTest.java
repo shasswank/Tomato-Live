@@ -3,6 +3,7 @@ package com.tomatolive.order.service;
 import com.tomatolive.common.exception.ResourceNotFoundException;
 import com.tomatolive.order.entity.Order;
 import com.tomatolive.order.entity.OrderStatus;
+import com.tomatolive.order.entity.PaymentStatus;
 import com.tomatolive.order.repository.OrderRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -156,6 +157,9 @@ class OrderServiceTest {
     })
     void updateOrderStatus_allowsValidTransitions(OrderStatus from, OrderStatus to) {
         Order order = orderWithStatus(from, "300.00");
+        if (to == OrderStatus.ACCEPTED) {
+            order.setPaymentStatus(PaymentStatus.PAID);
+        }
         when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
         when(orderRepository.save(order)).thenReturn(order);
 
@@ -163,6 +167,71 @@ class OrderServiceTest {
 
         assertEquals(to, updated.getStatus());
         verify(orderRepository).save(order);
+    }
+
+    @Test
+    void updateOrderStatus_rejectsAcceptWhenPaymentPending() {
+        Order order = orderWithStatus(OrderStatus.PLACED, "300.00");
+        order.setPaymentStatus(PaymentStatus.PENDING);
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        IllegalStateException ex = assertThrows(
+                IllegalStateException.class,
+                () -> orderService.updateOrderStatus(1L, OrderStatus.ACCEPTED)
+        );
+        assertTrue(ex.getMessage().contains("Payment must succeed"));
+        verify(orderRepository, never()).save(any(Order.class));
+    }
+
+    @Test
+    void updateOrderStatus_rejectsAcceptWhenPaymentFailed() {
+        Order order = orderWithStatus(OrderStatus.PLACED, "300.00");
+        order.setPaymentStatus(PaymentStatus.FAILED);
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> orderService.updateOrderStatus(1L, OrderStatus.ACCEPTED)
+        );
+        verify(orderRepository, never()).save(any(Order.class));
+    }
+
+    @Test
+    void markPaymentSucceeded_setsPaidAndPaidAt() {
+        Order order = orderWithStatus(OrderStatus.PLACED, "450.00");
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.save(order)).thenReturn(order);
+
+        Order updated = orderService.markPaymentSucceeded(1L, new BigDecimal("450.0"));
+
+        assertEquals(PaymentStatus.PAID, updated.getPaymentStatus());
+        assertNotNull(updated.getPaidAt());
+        verify(orderRepository).save(order);
+    }
+
+    @Test
+    void markPaymentSucceeded_rejectsAmountMismatch() {
+        Order order = orderWithStatus(OrderStatus.PLACED, "450.00");
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> orderService.markPaymentSucceeded(1L, new BigDecimal("400.00"))
+        );
+        assertEquals(PaymentStatus.PENDING, order.getPaymentStatus());
+        verify(orderRepository, never()).save(any(Order.class));
+    }
+
+    @Test
+    void markPaymentFailed_doesNotDowngradePaidOrder() {
+        Order order = orderWithStatus(OrderStatus.ACCEPTED, "450.00");
+        order.setPaymentStatus(PaymentStatus.PAID);
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        Order result = orderService.markPaymentFailed(1L);
+
+        assertEquals(PaymentStatus.PAID, result.getPaymentStatus());
+        verify(orderRepository, never()).save(any(Order.class));
     }
 
     @ParameterizedTest

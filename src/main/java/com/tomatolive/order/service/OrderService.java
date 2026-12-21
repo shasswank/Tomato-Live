@@ -4,12 +4,14 @@ package com.tomatolive.order.service;
 import com.tomatolive.common.exception.ResourceNotFoundException;
 import com.tomatolive.order.entity.Order;
 import com.tomatolive.order.entity.OrderStatus;
+import com.tomatolive.order.entity.PaymentStatus;
 import com.tomatolive.order.repository.OrderRepository;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Optional;
 
 @Service
@@ -39,6 +41,7 @@ public class OrderService {
 
         Order order = new Order();
         order.setStatus(OrderStatus.PLACED);
+        order.setPaymentStatus(PaymentStatus.PENDING);
         order.setTotal(total);
         order.setIdempotencyKey(idempotencyKey);
 
@@ -125,8 +128,50 @@ public class OrderService {
             );
         }
 
+        if (currentStatus == OrderStatus.PLACED
+                && newStatus == OrderStatus.ACCEPTED
+                && order.getPaymentStatus() != PaymentStatus.PAID) {
+            throw new IllegalStateException(
+                    "Payment must succeed before accepting order " + orderId
+            );
+        }
+
         order.setStatus(newStatus);
 
         return orderRepository.save(order);
+    }
+
+    @Transactional
+    public Order markPaymentSucceeded(Long orderId, BigDecimal amount) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Order not found with ID: " + orderId));
+
+        if (amount == null || order.getTotal().compareTo(amount) != 0) {
+            throw new IllegalStateException(
+                    "Payment amount does not match order total for order " + orderId
+            );
+        }
+
+        if (order.getPaymentStatus() != PaymentStatus.PAID) {
+            order.setPaymentStatus(PaymentStatus.PAID);
+            order.setPaidAt(Instant.now());
+            return orderRepository.save(order);
+        }
+        return order;
+    }
+
+    @Transactional
+    public Order markPaymentFailed(Long orderId) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Order not found with ID: " + orderId));
+
+        // Never downgrade a paid order due to out-of-order webhook delivery
+        if (order.getPaymentStatus() == PaymentStatus.PENDING) {
+            order.setPaymentStatus(PaymentStatus.FAILED);
+            return orderRepository.save(order);
+        }
+        return order;
     }
 }
