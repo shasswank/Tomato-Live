@@ -55,7 +55,9 @@ public class RiderService {
         Rider rider = riderRepository.findById(riderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Rider not found with ID: " + riderId));
 
-        if (!isAdmin && rider.getUserId() != null && !rider.getUserId().equals(requesterUserId)) {
+
+        if (!isAdmin && (rider.getUserId() == null
+                || !rider.getUserId().equals(requesterUserId))) {
             throw new AccessDeniedException("You cannot update another rider's location");
         }
 

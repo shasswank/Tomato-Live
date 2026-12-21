@@ -78,6 +78,22 @@ class RiderServiceTest {
         verifyNoInteractions(locationStore);
         verify(riderRepository, never()).save(any());
     }
+    @Test
+    void updateLocation_forbidsNonAdminWhenRiderHasNoLinkedUser() {
+        // Rider exists, but it is not linked to any user account.
+        Rider rider = rider(1L, null, 2, 0, true);
+
+        when(riderRepository.findById(1L)).thenReturn(Optional.of(rider));
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> riderService.updateLocation(1L, 28.6, 77.2, 999L, false)
+        );
+
+        // Neither Redis nor PostgreSQL should be updated.
+        verifyNoInteractions(locationStore);
+        verify(riderRepository, never()).save(any());
+    }
 
     @Test
     void updateLocation_allowsAdminForAnyRider() {
