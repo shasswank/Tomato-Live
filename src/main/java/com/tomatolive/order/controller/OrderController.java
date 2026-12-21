@@ -1,12 +1,13 @@
 
 package com.tomatolive.order.controller;
 
+import com.tomatolive.order.dto.CreateOrderRequest;
+import com.tomatolive.order.dto.OrderResponse;
+import com.tomatolive.order.dto.UpdateOrderStatusRequest;
 import com.tomatolive.order.entity.Order;
 import com.tomatolive.order.service.OrderService;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
-
-import java.math.BigDecimal;
 
 @RestController
 @RequestMapping("/api/orders")
@@ -20,11 +21,23 @@ public class OrderController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public Order createOrder(@RequestBody CreateOrderRequest request) {
-
-        return orderService.createOrder(request.total());
+    public OrderResponse createOrder(@RequestBody CreateOrderRequest request) {
+        Order order = orderService.createOrder(request.total());
+        return OrderResponse.from(order);
     }
 
-    public record CreateOrderRequest(BigDecimal total) {
+    @GetMapping("/{id}")
+    public OrderResponse getOrderById(@PathVariable Long id) {
+        Order order = orderService.getOrderById(id);
+        return OrderResponse.from(order);
+    }
+
+    @PostMapping("/{id}/status")
+    public OrderResponse updateOrderStatus(
+            @PathVariable Long id,
+            @RequestBody UpdateOrderStatusRequest request
+    ) {
+        Order order = orderService.updateOrderStatus(id, request.status());
+        return OrderResponse.from(order);
     }
 }

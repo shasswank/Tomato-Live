@@ -1,11 +1,12 @@
 
 package com.tomatolive.order.service;
 
+import com.tomatolive.common.exception.ResourceNotFoundException;
 import com.tomatolive.order.entity.Order;
 import com.tomatolive.order.entity.OrderStatus;
 import com.tomatolive.order.repository.OrderRepository;
 import org.springframework.stereotype.Service;
-import com.tomatolive.common.exception.ResourceNotFoundException;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 
@@ -18,6 +19,7 @@ public class OrderService {
         this.orderRepository = orderRepository;
     }
 
+    @Transactional
     public Order createOrder(BigDecimal total) {
 
         Order order = new Order();
@@ -28,6 +30,16 @@ public class OrderService {
         return orderRepository.save(order);
     }
 
+    @Transactional(readOnly = true)
+    public Order getOrderById(Long orderId) {
+        return orderRepository.findById(orderId)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException(
+                                "Order not found with ID: " + orderId
+                        ));
+    }
+
+    @Transactional
     public Order updateOrderStatus(Long orderId, OrderStatus newStatus) {
 
         Order order = orderRepository.findById(orderId)
