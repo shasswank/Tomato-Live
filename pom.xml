@@ -72,6 +72,12 @@
 			<artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
 		</dependency>
 
+		<!-- Spring Data Redis: Redis GEO storage and TTL heartbeats for rider tracking -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-data-redis</artifactId>
+		</dependency>
+
 		<!-- Spring Security Test helpers (MockMvc jwt() / auth support) -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>

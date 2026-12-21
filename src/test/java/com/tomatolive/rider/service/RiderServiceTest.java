@@ -1,0 +1,132 @@
+package com.tomatolive.rider.service;
+
+import com.tomatolive.common.exception.ResourceNotFoundException;
+import com.tomatolive.rider.config.RiderProperties;
+import com.tomatolive.rider.dto.LocationUpdateResponse;
+import com.tomatolive.rider.dto.NearbyRider;
+import com.tomatolive.rider.entity.Rider;
+import com.tomatolive.rider.repository.RiderRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class RiderServiceTest {
+
+    private static final Instant FIXED_NOW = Instant.ofEpochSecond(1_700_000_000L);
+
+    @Mock
+    private RiderRepository riderRepository;
+
+    @Mock
+    private RiderLocationStore locationStore;
+
+    private RiderService riderService;
+
+    @BeforeEach
+    void setUp() {
+        riderService = new RiderService(
+                riderRepository,
+                locationStore,
+                new RiderProperties(60, 5.0),
+                Clock.fixed(FIXED_NOW, ZoneOffset.UTC)
+        );
+    }
+
+    @Test
+    void updateLocation_writesRedisAndPostgresForOwner() {
+        Rider rider = rider(1L, 100L, 2, 0, true);
+        when(riderRepository.findById(1L)).thenReturn(Optional.of(rider));
+
+        LocationUpdateResponse response = riderService.updateLocation(1L, 28.6139, 77.2090, 100L, false);
+
+        assertEquals(1L, response.riderId());
+        assertEquals(28.6139, response.lat());
+        assertEquals(77.2090, response.lng());
+        assertTrue(response.online());
+        assertEquals(FIXED_NOW, response.updatedAt());
+
+        verify(locationStore).saveLocation(1L, 28.6139, 77.2090, FIXED_NOW);
+        verify(riderRepository).save(rider);
+        assertEquals(28.6139, rider.getLastLat());
+        assertEquals(77.2090, rider.getLastLng());
+        assertEquals(FIXED_NOW, rider.getLastLocationAt());
+    }
+
+    @Test
+    void updateLocation_forbidsDifferentRiderUser() {
+        Rider rider = rider(1L, 100L, 2, 0, true);
+        when(riderRepository.findById(1L)).thenReturn(Optional.of(rider));
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> riderService.updateLocation(1L, 28.6, 77.2, 999L, false)
+        );
+        verifyNoInteractions(locationStore);
+        verify(riderRepository, never()).save(any());
+    }
+
+    @Test
+    void updateLocation_allowsAdminForAnyRider() {
+        Rider rider = rider(1L, 100L, 2, 0, true);
+        when(riderRepository.findById(1L)).thenReturn(Optional.of(rider));
+
+        LocationUpdateResponse response = riderService.updateLocation(1L, 28.6, 77.2, 1L, true);
+
+        assertTrue(response.online());
+        verify(locationStore).saveLocation(1L, 28.6, 77.2, FIXED_NOW);
+    }
+
+    @Test
+    void updateLocation_throwsNotFoundWhenRiderMissing() {
+        when(riderRepository.findById(77L)).thenReturn(Optional.empty());
+
+        assertThrows(
+                ResourceNotFoundException.class,
+                () -> riderService.updateLocation(77L, 28.6, 77.2, 1L, true)
+        );
+        verifyNoInteractions(locationStore);
+    }
+
+    @Test
+    void findNearestEligibleRiders_filtersUnavailableAndFullCapacityWhilePreservingOrder() {
+        NearbyRider c1 = new NearbyRider(1L, 0.2, 28.61, 77.21); // full capacity
+        NearbyRider c2 = new NearbyRider(2L, 0.4, 28.62, 77.22); // unavailable
+        NearbyRider c3 = new NearbyRider(3L, 0.8, 28.63, 77.23); // eligible
+        NearbyRider c4 = new NearbyRider(4L, 1.2, 28.64, 77.24); // eligible
+
+        when(locationStore.findNearestOnlineRiders(28.6, 77.2, 5.0, 6))
+                .thenReturn(List.of(c1, c2, c3, c4));
+        when(riderRepository.findAllById(List.of(1L, 2L, 3L, 4L))).thenReturn(List.of(
+                rider(1L, 10L, 2, 2, true),
+                rider(2L, 20L, 2, 0, false),
+                rider(3L, 30L, 2, 1, true),
+                rider(4L, 40L, 2, 0, true)
+        ));
+
+        List<NearbyRider> eligible = riderService.findNearestEligibleRiders(28.6, 77.2, 5.0, 2);
+
+        assertEquals(List.of(3L, 4L), eligible.stream().map(NearbyRider::riderId).toList());
+    }
+
+    private Rider rider(Long id, Long userId, int capacity, int activeOrders, boolean available) {
+        Rider r = new Rider(userId, "Rider " + id, capacity);
+        ReflectionTestUtils.setField(r, "id", id);
+        r.setActiveOrders(activeOrders);
+        r.setAvailable(available);
+        return r;
+    }
+}
