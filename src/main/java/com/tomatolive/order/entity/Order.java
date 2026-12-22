@@ -30,6 +30,19 @@ public class Order {
     @Column(name = "idempotency_key", unique = true, length = 128)
     private String idempotencyKey;
 
+    // User ID of the customer who created this order
+    @Column(name = "customer_user_id")
+    private Long customerUserId;
+
+    // User ID of the restaurant receiving this order
+    @Column(name = "restaurant_user_id")
+    private Long restaurantUserId;
+
+    // Rider entity ID assigned by the dispatch system
+    // Null until a rider accepts the order
+    @Column(name = "assigned_rider_id")
+    private Long assignedRiderId;
+
     @Version
     private Long version;
 
@@ -96,6 +109,30 @@ public class Order {
 
     public void setIdempotencyKey(String idempotencyKey) {
         this.idempotencyKey = idempotencyKey;
+    }
+
+    public Long getCustomerUserId() {
+        return customerUserId;
+    }
+
+    public void setCustomerUserId(Long customerUserId) {
+        this.customerUserId = customerUserId;
+    }
+
+    public Long getRestaurantUserId() {
+        return restaurantUserId;
+    }
+
+    public void setRestaurantUserId(Long restaurantUserId) {
+        this.restaurantUserId = restaurantUserId;
+    }
+
+    public Long getAssignedRiderId() {
+        return assignedRiderId;
+    }
+
+    public void setAssignedRiderId(Long assignedRiderId) {
+        this.assignedRiderId = assignedRiderId;
     }
 
     public Long getVersion() {

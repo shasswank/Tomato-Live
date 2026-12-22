@@ -1,3 +1,4 @@
+
 package com.tomatolive.order.controller;
 
 import com.tomatolive.auth.config.SecurityConfig;
@@ -28,11 +29,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-
 @WebMvcTest(OrderController.class)
 @Import(SecurityConfig.class)
 @TestPropertySource(properties = "app.jwt.secret=test-secret-key-at-least-32-bytes-long-1234")
 class OrderControllerTest {
+
+    private static final Long CUSTOMER_ID = 1L;
+    private static final Long RESTAURANT_ID = 2L;
+    private static final Long ADMIN_ID = 99L;
 
     @Autowired
     private MockMvc mockMvc;
@@ -40,11 +44,13 @@ class OrderControllerTest {
     @MockitoBean
     private OrderService orderService;
 
+    // ---------- CREATE ORDER ----------
+
     @Test
     void createOrder_requiresAuthentication() throws Exception {
         mockMvc.perform(post("/api/orders")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"total\": 450.00}"))
+                        .content("{\"total\": 450.00, \"restaurantUserId\": 2}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value(401))
                 .andExpect(jsonPath("$.path").value("/api/orders"));
@@ -55,7 +61,7 @@ class OrderControllerTest {
         mockMvc.perform(post("/api/orders")
                         .with(jwtWithRole("RIDER"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"total\": 450.00}"))
+                        .content("{\"total\": 450.00, \"restaurantUserId\": 2}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403))
                 .andExpect(jsonPath("$.message").value("Access denied"));
@@ -64,12 +70,18 @@ class OrderControllerTest {
     @Test
     void createOrder_returnsCreatedOrderResponse() throws Exception {
         Order order = orderWithId(1L, OrderStatus.PLACED, "450.00");
-        when(orderService.createOrder(new BigDecimal("450.00"), null)).thenReturn(order);
+
+        when(orderService.createOrder(
+                new BigDecimal("450.00"),
+                CUSTOMER_ID,
+                RESTAURANT_ID,
+                null
+        )).thenReturn(order);
 
         mockMvc.perform(post("/api/orders")
                         .with(jwtWithRole("CUSTOMER"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"total\": 450.00}"))
+                        .content("{\"total\": 450.00, \"restaurantUserId\": 2}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value(1))
                 .andExpect(jsonPath("$.status").value("PLACED"))
@@ -79,13 +91,19 @@ class OrderControllerTest {
     @Test
     void createOrder_forwardsIdempotencyKeyHeader() throws Exception {
         Order order = orderWithId(7L, OrderStatus.PLACED, "450.00");
-        when(orderService.createOrder(new BigDecimal("450.00"), "req-abc-123")).thenReturn(order);
+
+        when(orderService.createOrder(
+                new BigDecimal("450.00"),
+                CUSTOMER_ID,
+                RESTAURANT_ID,
+                "req-abc-123"
+        )).thenReturn(order);
 
         mockMvc.perform(post("/api/orders")
                         .with(jwtWithRole("CUSTOMER"))
                         .header("Idempotency-Key", "req-abc-123")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"total\": 450.00}"))
+                        .content("{\"total\": 450.00, \"restaurantUserId\": 2}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value(7))
                 .andExpect(jsonPath("$.status").value("PLACED"))
@@ -94,33 +112,48 @@ class OrderControllerTest {
 
     @Test
     void createOrder_returnsConflictOnIdempotencyKeyPayloadMismatch() throws Exception {
-        when(orderService.createOrder(new BigDecimal("500.00"), "req-abc-123"))
-                .thenThrow(new IllegalStateException("Idempotency-Key already used with a different order total"));
+        when(orderService.createOrder(
+                new BigDecimal("500.00"),
+                CUSTOMER_ID,
+                RESTAURANT_ID,
+                "req-abc-123"
+        )).thenThrow(new IllegalStateException(
+                "Idempotency-Key already used with a different order total"
+        ));
 
         mockMvc.perform(post("/api/orders")
                         .with(jwtWithRole("CUSTOMER"))
                         .header("Idempotency-Key", "req-abc-123")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"total\": 500.00}"))
+                        .content("{\"total\": 500.00, \"restaurantUserId\": 2}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
-                .andExpect(jsonPath("$.message").value("Idempotency-Key already used with a different order total"));
+                .andExpect(jsonPath("$.message")
+                        .value("Idempotency-Key already used with a different order total"));
     }
 
     @Test
     void createOrder_returnsBadRequestOnInvalidIdempotencyKey() throws Exception {
         String tooLong = "x".repeat(129);
-        when(orderService.createOrder(new BigDecimal("450.00"), tooLong))
-                .thenThrow(new IllegalArgumentException("Idempotency-Key must not exceed 128 characters"));
+
+        when(orderService.createOrder(
+                new BigDecimal("450.00"),
+                CUSTOMER_ID,
+                RESTAURANT_ID,
+                tooLong
+        )).thenThrow(new IllegalArgumentException(
+                "Idempotency-Key must not exceed 128 characters"
+        ));
 
         mockMvc.perform(post("/api/orders")
                         .with(jwtWithRole("CUSTOMER"))
                         .header("Idempotency-Key", tooLong)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"total\": 450.00}"))
+                        .content("{\"total\": 450.00, \"restaurantUserId\": 2}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.message").value("Idempotency-Key must not exceed 128 characters"));
+                .andExpect(jsonPath("$.message")
+                        .value("Idempotency-Key must not exceed 128 characters"));
     }
 
     @Test
@@ -128,7 +161,7 @@ class OrderControllerTest {
         mockMvc.perform(post("/api/orders")
                         .with(jwtWithRole("CUSTOMER"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{}"))
+                        .content("{\"restaurantUserId\": 2}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.message").value("Validation failed"))
@@ -140,9 +173,10 @@ class OrderControllerTest {
         mockMvc.perform(post("/api/orders")
                         .with(jwtWithRole("CUSTOMER"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"total\": -10.00}"))
+                        .content("{\"total\": -10.00, \"restaurantUserId\": 2}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.details.total").value("total must be greater than 0"));
+                .andExpect(jsonPath("$.details.total")
+                        .value("total must be greater than 0"));
     }
 
     @Test
@@ -150,10 +184,13 @@ class OrderControllerTest {
         mockMvc.perform(post("/api/orders")
                         .with(jwtWithRole("CUSTOMER"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"total\": 100.123}"))
+                        .content("{\"total\": 100.123, \"restaurantUserId\": 2}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.details.total").value("total must have at most 8 integer digits and 2 decimal places"));
+                .andExpect(jsonPath("$.details.total")
+                        .value("total must have at most 8 integer digits and 2 decimal places"));
     }
+
+    // ---------- GET ORDER ----------
 
     @Test
     void getOrderById_requiresAuthentication() throws Exception {
@@ -164,7 +201,10 @@ class OrderControllerTest {
     @Test
     void getOrderById_returnsOrderResponse() throws Exception {
         Order order = orderWithId(5L, OrderStatus.READY, "320.50");
-        when(orderService.getOrderById(5L)).thenReturn(order);
+
+        when(orderService.getOrderById(
+                5L, CUSTOMER_ID, Role.CUSTOMER
+        )).thenReturn(order);
 
         mockMvc.perform(get("/api/orders/5")
                         .with(jwtWithRole("CUSTOMER")))
@@ -176,15 +216,19 @@ class OrderControllerTest {
 
     @Test
     void getOrderById_returnsNotFoundErrorResponse() throws Exception {
-        when(orderService.getOrderById(99L))
-                .thenThrow(new ResourceNotFoundException("Order not found with ID: 99"));
+        when(orderService.getOrderById(
+                99L, ADMIN_ID, Role.ADMIN
+        )).thenThrow(new ResourceNotFoundException(
+                "Order not found with ID: 99"
+        ));
 
         mockMvc.perform(get("/api/orders/99")
                         .with(jwtWithRole("ADMIN")))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
                 .andExpect(jsonPath("$.error").value("Not Found"))
-                .andExpect(jsonPath("$.message").value("Order not found with ID: 99"))
+                .andExpect(jsonPath("$.message")
+                        .value("Order not found with ID: 99"))
                 .andExpect(jsonPath("$.path").value("/api/orders/99"));
     }
 
@@ -197,11 +241,17 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.path").value("/api/orders/abc"));
     }
 
+    // ---------- UPDATE ORDER STATUS ----------
+
     @Test
     void updateOrderStatus_returnsUpdatedOrderResponse() throws Exception {
         Order order = orderWithId(1L, OrderStatus.ACCEPTED, "450.00");
+
         when(orderService.updateOrderStatus(
-                1L, OrderStatus.ACCEPTED, Role.RESTAURANT
+                1L,
+                OrderStatus.ACCEPTED,
+                RESTAURANT_ID,
+                Role.RESTAURANT
         )).thenReturn(order);
 
         mockMvc.perform(post("/api/orders/1/status")
@@ -232,14 +282,17 @@ class OrderControllerTest {
                         .content("{\"status\": \"FLYING\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.message").value("Malformed request body or invalid field value"));
+                .andExpect(jsonPath("$.message")
+                        .value("Malformed request body or invalid field value"));
     }
 
     @Test
     void updateOrderStatus_returnsConflictOnInvalidTransition() throws Exception {
-
         when(orderService.updateOrderStatus(
-                1L, OrderStatus.DELIVERED, Role.ADMIN
+                1L,
+                OrderStatus.DELIVERED,
+                ADMIN_ID,
+                Role.ADMIN
         )).thenThrow(new IllegalStateException(
                 "Invalid order status transition: PLACED -> DELIVERED"
         ));
@@ -256,9 +309,19 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.path").value("/api/orders/1/status"));
     }
 
+    // ---------- TEST HELPERS ----------
+
     private RequestPostProcessor jwtWithRole(String role) {
+        String subject = switch (role) {
+            case "CUSTOMER" -> CUSTOMER_ID.toString();
+            case "RESTAURANT" -> RESTAURANT_ID.toString();
+            default -> ADMIN_ID.toString();
+        };
+
         return jwt()
-                .jwt(token -> token.claim("role", role))
+                .jwt(token -> token
+                        .subject(subject)
+                        .claim("role", role))
                 .authorities(new SimpleGrantedAuthority("ROLE_" + role));
     }
 
