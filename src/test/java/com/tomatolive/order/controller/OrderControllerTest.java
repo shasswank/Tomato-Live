@@ -5,6 +5,8 @@ import com.tomatolive.common.exception.ResourceNotFoundException;
 import com.tomatolive.order.entity.Order;
 import com.tomatolive.order.entity.OrderStatus;
 import com.tomatolive.order.service.OrderService;
+import com.tomatolive.user.entity.Role;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -25,6 +27,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 
 @WebMvcTest(OrderController.class)
 @Import(SecurityConfig.class)
@@ -197,7 +200,9 @@ class OrderControllerTest {
     @Test
     void updateOrderStatus_returnsUpdatedOrderResponse() throws Exception {
         Order order = orderWithId(1L, OrderStatus.ACCEPTED, "450.00");
-        when(orderService.updateOrderStatus(1L, OrderStatus.ACCEPTED)).thenReturn(order);
+        when(orderService.updateOrderStatus(
+                1L, OrderStatus.ACCEPTED, Role.RESTAURANT
+        )).thenReturn(order);
 
         mockMvc.perform(post("/api/orders/1/status")
                         .with(jwtWithRole("RESTAURANT"))
@@ -232,22 +237,29 @@ class OrderControllerTest {
 
     @Test
     void updateOrderStatus_returnsConflictOnInvalidTransition() throws Exception {
-        when(orderService.updateOrderStatus(1L, OrderStatus.DELIVERED))
-                .thenThrow(new IllegalStateException("Invalid order status transition: PLACED -> DELIVERED"));
+
+        when(orderService.updateOrderStatus(
+                1L, OrderStatus.DELIVERED, Role.ADMIN
+        )).thenThrow(new IllegalStateException(
+                "Invalid order status transition: PLACED -> DELIVERED"
+        ));
 
         mockMvc.perform(post("/api/orders/1/status")
-                        .with(jwtWithRole("RIDER"))
+                        .with(jwtWithRole("ADMIN"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\": \"DELIVERED\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
                 .andExpect(jsonPath("$.error").value("Conflict"))
-                .andExpect(jsonPath("$.message").value("Invalid order status transition: PLACED -> DELIVERED"))
+                .andExpect(jsonPath("$.message")
+                        .value("Invalid order status transition: PLACED -> DELIVERED"))
                 .andExpect(jsonPath("$.path").value("/api/orders/1/status"));
     }
 
     private RequestPostProcessor jwtWithRole(String role) {
-        return jwt().authorities(new SimpleGrantedAuthority("ROLE_" + role));
+        return jwt()
+                .jwt(token -> token.claim("role", role))
+                .authorities(new SimpleGrantedAuthority("ROLE_" + role));
     }
 
     private Order orderWithId(Long id, OrderStatus status, String total) {

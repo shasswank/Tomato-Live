@@ -10,6 +10,10 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
+import com.tomatolive.user.entity.Role;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+
 @RestController
 @RequestMapping("/api/orders")
 public class OrderController {
@@ -39,9 +43,17 @@ public class OrderController {
     @PostMapping("/{id}/status")
     public OrderResponse updateOrderStatus(
             @PathVariable Long id,
-            @Valid @RequestBody UpdateOrderStatusRequest request
+            @Valid @RequestBody UpdateOrderStatusRequest request,
+            @AuthenticationPrincipal Jwt jwt
     ) {
-        Order order = orderService.updateOrderStatus(id, request.status());
+        Role requesterRole = Role.valueOf(jwt.getClaimAsString("role"));
+
+        Order order = orderService.updateOrderStatus(
+                id,
+                request.status(),
+                requesterRole
+        );
+
         return OrderResponse.from(order);
     }
 }

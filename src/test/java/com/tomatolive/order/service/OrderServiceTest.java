@@ -22,6 +22,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
+import com.tomatolive.user.entity.Role;
+
+
 @ExtendWith(MockitoExtension.class)
 class OrderServiceTest {
 
@@ -163,7 +166,7 @@ class OrderServiceTest {
         when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
         when(orderRepository.save(order)).thenReturn(order);
 
-        Order updated = orderService.updateOrderStatus(1L, to);
+        Order updated = orderService.updateOrderStatus(1L, to,Role.ADMIN);
 
         assertEquals(to, updated.getStatus());
         verify(orderRepository).save(order);
@@ -177,7 +180,7 @@ class OrderServiceTest {
 
         IllegalStateException ex = assertThrows(
                 IllegalStateException.class,
-                () -> orderService.updateOrderStatus(1L, OrderStatus.ACCEPTED)
+                () -> orderService.updateOrderStatus(1L, OrderStatus.ACCEPTED,Role.ADMIN)
         );
         assertTrue(ex.getMessage().contains("Payment must succeed"));
         verify(orderRepository, never()).save(any(Order.class));
@@ -191,7 +194,7 @@ class OrderServiceTest {
 
         assertThrows(
                 IllegalStateException.class,
-                () -> orderService.updateOrderStatus(1L, OrderStatus.ACCEPTED)
+                () -> orderService.updateOrderStatus(1L, OrderStatus.ACCEPTED,Role.ADMIN)
         );
         verify(orderRepository, never()).save(any(Order.class));
     }
@@ -255,7 +258,7 @@ class OrderServiceTest {
 
         IllegalStateException ex = assertThrows(
                 IllegalStateException.class,
-                () -> orderService.updateOrderStatus(1L, to)
+                () -> orderService.updateOrderStatus(1L, to,Role.ADMIN)
         );
         assertTrue(ex.getMessage().contains(from + " -> " + to));
         verify(orderRepository, never()).save(any(Order.class));
@@ -267,9 +270,73 @@ class OrderServiceTest {
 
         assertThrows(
                 ResourceNotFoundException.class,
-                () -> orderService.updateOrderStatus(42L, OrderStatus.ACCEPTED)
+                () -> orderService.updateOrderStatus(42L, OrderStatus.ACCEPTED,Role.ADMIN)
         );
         verify(orderRepository, never()).save(any(Order.class));
+    }
+
+    @Test
+    void updateOrderStatus_customerCannotMarkOrderAsDelivered() {
+        Order order = orderWithStatus(OrderStatus.PICKED_UP, "300.00");
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        assertThrows(
+                org.springframework.security.access.AccessDeniedException.class,
+                () -> orderService.updateOrderStatus(
+                        1L, OrderStatus.DELIVERED, Role.CUSTOMER
+                )
+        );
+
+        verify(orderRepository, never()).save(any(Order.class));
+    }
+
+    @Test
+    void updateOrderStatus_riderCannotAcceptOrder() {
+        Order order = orderWithStatus(OrderStatus.PLACED, "300.00");
+        order.setPaymentStatus(PaymentStatus.PAID);
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        assertThrows(
+                org.springframework.security.access.AccessDeniedException.class,
+                () -> orderService.updateOrderStatus(
+                        1L, OrderStatus.ACCEPTED, Role.RIDER
+                )
+        );
+
+        verify(orderRepository, never()).save(any(Order.class));
+    }
+
+    @Test
+    void updateOrderStatus_restaurantCannotMarkOrderAsDelivered() {
+        Order order = orderWithStatus(OrderStatus.PICKED_UP, "300.00");
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        assertThrows(
+                org.springframework.security.access.AccessDeniedException.class,
+                () -> orderService.updateOrderStatus(
+                        1L, OrderStatus.DELIVERED, Role.RESTAURANT
+                )
+        );
+
+        verify(orderRepository, never()).save(any(Order.class));
+    }
+
+    @Test
+    void updateOrderStatus_customerCanCancelPlacedOrder() {
+        Order order = orderWithStatus(OrderStatus.PLACED, "300.00");
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.save(order)).thenReturn(order);
+
+        Order updated = orderService.updateOrderStatus(
+                1L, OrderStatus.CANCELLED, Role.CUSTOMER
+        );
+
+        assertEquals(OrderStatus.CANCELLED, updated.getStatus());
+        verify(orderRepository).save(order);
     }
 
     private Order orderWithStatus(OrderStatus status, String total) {

@@ -14,6 +14,8 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Optional;
 
+import com.tomatolive.user.entity.Role;
+
 @Service
 public class OrderService {
 
@@ -96,7 +98,7 @@ public class OrderService {
     }
 
     @Transactional
-    public Order updateOrderStatus(Long orderId, OrderStatus newStatus) {
+    public Order updateOrderStatus(Long orderId, OrderStatus newStatus, Role requesterRole) {
 
         Order order = orderRepository.findById(orderId)
                 .orElseThrow(() ->
@@ -105,6 +107,33 @@ public class OrderService {
                         ));
 
         OrderStatus currentStatus = order.getStatus();
+        // Check whether the caller's role is allowed to perform this transition.
+        boolean roleAllowsTransition = switch (requesterRole) {
+
+            case CUSTOMER ->
+                    currentStatus == OrderStatus.PLACED
+                            && newStatus == OrderStatus.CANCELLED;
+
+            case RESTAURANT ->
+                    (currentStatus == OrderStatus.PLACED
+                            && newStatus == OrderStatus.ACCEPTED)
+                            || (currentStatus == OrderStatus.ACCEPTED
+                            && newStatus == OrderStatus.READY);
+
+            case RIDER ->
+                    (currentStatus == OrderStatus.READY
+                            && newStatus == OrderStatus.PICKED_UP)
+                            || (currentStatus == OrderStatus.PICKED_UP
+                            && newStatus == OrderStatus.DELIVERED);
+
+            case ADMIN -> true;
+        };
+
+        if (!roleAllowsTransition) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Your role is not allowed to perform this order status transition"
+            );
+        }
 
         boolean validTransition = switch (currentStatus) {
 
