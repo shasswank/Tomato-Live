@@ -16,6 +16,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
+import com.tomatolive.rider.service.RiderOfferService;
+
 import java.time.Instant;
 
 import static org.mockito.Mockito.when;
@@ -34,6 +36,9 @@ class RiderControllerTest {
 
     @MockitoBean
     private RiderService riderService;
+
+    @MockitoBean
+    private RiderOfferService riderOfferService;
 
     @Test
     void updateLocation_requiresAuthentication() throws Exception {
