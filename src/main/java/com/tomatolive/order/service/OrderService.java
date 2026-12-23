@@ -1,7 +1,7 @@
-
 package com.tomatolive.order.service;
 
 import com.tomatolive.common.exception.ResourceNotFoundException;
+import com.tomatolive.dispatch.service.OutboxEventService;
 import com.tomatolive.order.entity.Order;
 import com.tomatolive.order.entity.OrderStatus;
 import com.tomatolive.order.entity.PaymentStatus;
@@ -30,15 +30,18 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final UserRepository userRepository;
     private final RiderRepository riderRepository;
+    private final OutboxEventService outboxEventService;
 
     public OrderService(
             OrderRepository orderRepository,
             UserRepository userRepository,
-            RiderRepository riderRepository
+            RiderRepository riderRepository,
+            OutboxEventService outboxEventService
     ) {
         this.orderRepository = orderRepository;
         this.userRepository = userRepository;
         this.riderRepository = riderRepository;
+        this.outboxEventService = outboxEventService;
     }
 
     // CREATE ORDER
@@ -61,7 +64,8 @@ public class OrderService {
                     "Only customers can create orders"
             );
         }
-        // Verify that the selected restaurant actually exists
+
+        // Verify that the selected restaurant actually exists.
         User restaurant = userRepository.findById(restaurantUserId)
                 .orElseThrow(() ->
                         new ResourceNotFoundException(
@@ -262,7 +266,15 @@ public class OrderService {
 
         order.setStatus(newStatus);
 
-        return orderRepository.save(order);
+        Order savedOrder = orderRepository.save(order);
+
+        // Create an outbox event when the order becomes READY.
+        // The order update and outbox insert participate in the same transaction.
+        if (newStatus == OrderStatus.READY) {
+            outboxEventService.createOrderReadyEvent(savedOrder);
+        }
+
+        return savedOrder;
     }
 
     // OWNERSHIP CHECK

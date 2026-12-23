@@ -29,6 +29,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
+import com.tomatolive.dispatch.service.OutboxEventService;
+
 @ExtendWith(MockitoExtension.class)
 class OrderServiceTest {
 
@@ -40,6 +42,9 @@ class OrderServiceTest {
 
     @Mock
     private RiderRepository riderRepository;
+
+    @Mock
+    private OutboxEventService outboxEventService;
 
     @InjectMocks
     private OrderService orderService;
