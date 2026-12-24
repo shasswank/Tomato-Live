@@ -63,4 +63,6 @@ Required header: `X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>
 ## Evaluation Utility
 | Method | Endpoint | Flag | Purpose |
 |---|---|---|---|
-| `POST` | `/api/eval/actors` | `app.eval.enabled=true` | Seed riders, restaurants (with pickup location), and customers with JWTs |
+| `POST` | `/api/eval/actors` | `TOMATO_EVAL_ENABLED=true` | Seed riders, restaurants (with pickup location), and customers with JWTs |
+
+For the evaluator deployment, set `TOMATO_PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test` exactly so test events can be signed. This is a public test secret only; never reuse it for a real payment provider.
