@@ -48,8 +48,8 @@ Required header: `X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>
 ## Riders & Dispatch Offers
 | Method | Endpoint | Role | Purpose |
 |---|---|---|---|
-| `POST` | `/api/riders/{id}/location` | Owner `RIDER` / `ADMIN` | Update GPS in PostgreSQL + Redis GEO + refresh 60s heartbeat TTL |
-| `POST` | `/api/riders/{id}/heartbeat` | Owner `RIDER` / `ADMIN` | Refresh Redis GEO & 60s TTL using last saved GPS (no DB write) |
+| `POST` | `/api/riders/{id}/location` | Owner `RIDER` / `ADMIN` | Persist GPS in PostgreSQL; after commit, update Redis GEO + refresh the 60s heartbeat TTL (best-effort) |
+| `POST` | `/api/riders/{id}/heartbeat` | Owner `RIDER` / `ADMIN` | Refresh/restore Redis GEO membership and 60s TTL using last saved GPS (no DB write; repairs a missed cache update) |
 | `GET` | `/api/riders/{id}/offers` | Owner `RIDER` / `ADMIN` | List active unexpired `PENDING` offers (`{ "offers": [{ "offer_id", "order_id" }] }`) |
 | `POST` | `/api/riders/{id}/offers/{offerId}/accept` | Owner `RIDER` / `ADMIN` | Atomically accept offer, assign rider, increment `active_orders` |
 
