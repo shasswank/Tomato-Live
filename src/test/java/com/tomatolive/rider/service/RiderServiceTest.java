@@ -149,14 +149,11 @@ class RiderServiceTest {
         when(locationStore.findNearestOnlineRiders(28.6, 77.2, 5.0, 6))
                 .thenReturn(List.of(c1, c2, c3, c4));
 
-        when(riderRepository.findDispatchEligibleByIds(
+        when(riderRepository.findDispatchEligibleIdsByIds(
                 eq(List.of(1L, 2L, 3L, 4L)),
                 eq(com.tomatolive.dispatch.entity.DispatchOffer.Status.PENDING),
                 any()
-        )).thenReturn(List.of(
-                rider(3L, 30L, 2, 1, true),
-                rider(4L, 40L, 2, 0, true)
-        ));
+        )).thenReturn(List.of(3L, 4L));
 
         List<NearbyRider> eligible =
                 riderService.findNearestEligibleRiders(28.6, 77.2, 5.0, 2);
