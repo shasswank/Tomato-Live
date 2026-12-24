@@ -74,7 +74,8 @@ class DispatchServiceTest {
                         new NearbyRider(10L, 0.09, 26.4505, 80.3325)
                 ));
         when(dispatchOfferRepository.findByOrderId(21L)).thenReturn(List.of());
-        when(riderRepository.findByIdForUpdate(9L)).thenReturn(Optional.of(availableRider(9L)));
+        Rider candidateRider = availableRider(9L);
+        when(riderRepository.findByIdForUpdate(9L)).thenReturn(Optional.of(candidateRider));
 
         OffsetDateTime before = OffsetDateTime.now(ZoneOffset.UTC);
         dispatchService.createNextOffer(21L);
@@ -111,7 +112,8 @@ class DispatchServiceTest {
         DispatchOffer expiredFor9 = new DispatchOffer(21L, 9L, OffsetDateTime.now(ZoneOffset.UTC).minusSeconds(5));
         expiredFor9.expire();
         when(dispatchOfferRepository.findByOrderId(21L)).thenReturn(List.of(expiredFor9));
-        when(riderRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(availableRider(10L)));
+        Rider candidateRider = availableRider(10L);
+        when(riderRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(candidateRider));
 
         dispatchService.createNextOffer(21L);
 
