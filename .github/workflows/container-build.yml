@@ -1,9 +1,6 @@
 name: Tomato-Live Container Build
 
 on:
-  push:
-    branches:
-      - integration/github-workflow
   pull_request:
     branches:
       - main
