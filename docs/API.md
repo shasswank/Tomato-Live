@@ -60,6 +60,23 @@ Required header: `X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>
 | `GET` | `/api/riders/{id}/offers` | Owner `RIDER` / `ADMIN` | List active unexpired `PENDING` offers (`{ "offers": [{ "offer_id", "order_id" }] }`) |
 | `POST` | `/api/riders/{id}/offers/{offerId}/accept` | Owner `RIDER` / `ADMIN` | Atomically accept offer, assign rider, increment `active_orders` |
 
+## AI Order Support
+| Method | Endpoint | Role | Purpose |
+|---|---|---|---|
+| `POST` | `/api/support/ask` | Owner `CUSTOMER` / `ADMIN` | Ask an order question; the service loads the persisted order and tracking snapshot before generating a grounded answer |
+
+Request:
+```json
+{
+  "orderId": 123,
+  "question": "Why has my order not been assigned to a rider?"
+}
+```
+
+The response includes the generated answer, current persisted order/payment status, a deterministic delay classification, and available ETA/rider-online facts. The assistant is instructed not to invent missing status, location, or ETA values. Order ownership is checked before model input is built.
+
+Configure `TOMATO_OPENAI_API_KEY` to enable generated answers. Optional settings: `TOMATO_OPENAI_MODEL` (default `gpt-4o-mini`) and `TOMATO_OPENAI_BASE_URL` (default `https://api.openai.com/v1`). Without a key, the endpoint returns HTTP 503; order and tracking APIs remain available.
+
 ## Evaluation Utility
 | Method | Endpoint | Flag | Purpose |
 |---|---|---|---|
