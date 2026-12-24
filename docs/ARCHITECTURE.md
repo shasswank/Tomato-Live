@@ -28,7 +28,7 @@ flowchart LR
 - **`order`**: Order state machine (`PLACED -> ACCEPTED -> READY -> PICKED_UP -> DELIVERED`, `CANCELLED`), `Idempotency-Key` race-safe creation, ownership & transition RBAC, payment gate before `ACCEPTED`, capacity release on `DELIVERED`.
 - **`payment`**: `POST /api/payments/webhook` with raw-body `HMAC-SHA256` (`X-Signature: t=...,v1=...`), ±300s replay window, constant-time check, idempotent `payment_events`.
 - **`restaurant`**: `restaurant_locations` persistence and `PUT/GET /api/restaurants/{userId}/location` for owner/admin pickup coordinates.
-- **`rider`**: GPS ingestion (`POST /api/riders/{id}/location`), lightweight heartbeat (`POST /api/riders/{id}/heartbeat`), Redis GEO + 60s TTL liveness index, eligibility filtering, offer lookup & acceptance.
+- **`rider`**: GPS ingestion persists coordinates in PostgreSQL and publishes a location event; an `AFTER_COMMIT` listener updates Redis GEO + the 60s heartbeat TTL best-effort. Heartbeats refresh/restore the Redis cache from the last committed GPS coordinates. Also handles eligibility filtering, offer lookup, and acceptance.
 - **`dispatch`**: Transactional outbox (`outbox_events`), RabbitMQ publisher & consumer, nearest-rider offer creation (`30s` expiry), scheduled expiry & re-dispatch.
 - **`eval`**: Env-flagged `POST /api/eval/actors` (`app.eval.enabled=true`) for seeding test actors.
 - **`common`**: `ErrorResponse`, `GlobalExceptionHandler`, shared exceptions.
@@ -40,7 +40,7 @@ flowchart LR
 4. **No double rider assignment or capacity overrun**: `RiderOfferService.acceptOffer()` acquires pessimistic locks in strict order (**`Order` → `Rider`**), checks `PENDING`, expiry, `READY`, unassigned, `available`, and `active_orders < capacity`, then updates all three records atomically.
 5. **No stale offer overwrite on expiry**: `DispatchOfferExpiryService` locks `Order` and calls `entityManager.refresh(offer)` before checking `PENDING` & `expiresAt`, preventing race conditions against a simultaneous rider accept.
 6. **Capacity release on delivery**: `OrderService.updateOrderStatus()` locks the assigned `Rider` when transitioning `PICKED_UP -> DELIVERED` and decrements `active_orders` (clamped at `0`).
-7. **Single pending offer per order**: Partial unique index `uq_dispatch_offer_pending_order` (`WHERE status = 'PENDING'`) and unique `(order_id, rider_id)` prevent duplicate offers to the same rider.
+7. **Rider location cache consistency**: PostgreSQL is the source of truth for GPS coordinates. Redis GEO/heartbeat updates run after the database commit; a Redis failure is logged without misreporting a committed database transaction as rolled back. The next rider heartbeat can restore GEO membership and refresh the TTL from the persisted coordinates.\n8. **Single pending offer per order**: Partial unique index `uq_dispatch_offer_pending_order` (`WHERE status = 'PENDING'`) and unique `(order_id, rider_id)` prevent duplicate offers to the same rider.
 
 ## Rider Proximity & Offline Detection
 - `riders:geo` (Redis Sorted Set / GEO) stores coordinates in **`(longitude, latitude)`** order.
