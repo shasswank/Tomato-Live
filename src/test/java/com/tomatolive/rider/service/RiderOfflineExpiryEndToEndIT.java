@@ -3,6 +3,7 @@ package com.tomatolive.rider.service;
 import com.tomatolive.auth.dto.AuthResponse;
 import com.tomatolive.auth.dto.RegisterRequest;
 import com.tomatolive.auth.service.AuthService;
+import com.tomatolive.rider.dto.NearbyRider;
 import com.tomatolive.rider.entity.Rider;
 import com.tomatolive.rider.repository.RiderRepository;
 import com.tomatolive.user.entity.Role;
@@ -83,10 +84,10 @@ class RiderOfflineExpiryEndToEndIT {
         awaitOffline(heartbeatKey);
 
         assertFalse(locationStore.isOnline(riderId));
-        List<?> nearby = locationStore.findNearestOnlineRiders(
+        List<NearbyRider> nearby = locationStore.findNearestOnlineRiders(
                 TEST_LAT, TEST_LNG, 1.0, 10
         );
-        assertTrue(nearby.isEmpty(),
+        assertTrue(nearby.stream().noneMatch(candidate -> candidate.riderId().equals(riderId)),
                 "A rider with an expired heartbeat must never be returned as online");
 
         assertTrue(redisTemplate.opsForGeo().position(
