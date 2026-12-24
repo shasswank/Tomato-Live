@@ -80,11 +80,11 @@ On pull requests targeting `main`, GitHub Actions:
 3. Runs `mvn clean verify` (156 standard tests).
 4. Runs the infrastructure-backed integration suite explicitly (15 tests): dispatch, payment, tracking, rider offline expiry, capacity reservation, and 300-order load.
 
-**Latest verified GitHub CI run:** [View CI run](https://github.com/shasswank/Tomato-Live/actions/runs/51665530023) — 156 standard tests and 15 integration tests passed; zero failures, errors, or skips.
+**Latest verified GitHub CI run:** [View CI run](https://github.com/shasswank/Tomato-Live/actions/runs/51665975181) — 156 standard tests and 15 integration tests passed; zero failures, errors, or skips.
 
 CI uses disposable service containers and synthetic credentials; it does not use the developer's local `.env` file or local database.
 
-A separate [Tomato-Live Container Build workflow](../.github/workflows/container-build.yml) passed on the same commit. It validates `compose.production.yaml`, builds and starts the full application + PostgreSQL + Redis + RabbitMQ stack, verifies registration/login/JWT, OpenAPI `/docs`, evaluator actor creation, rider APIs, order idempotency, signed and duplicate payment webhooks, order lifecycle, and the authenticated support endpoint's expected HTTP 503 when no AI key is configured. [View full-stack runtime run](https://github.com/shasswank/Tomato-Live/actions/runs/51665530042).
+A separate [Tomato-Live Container Build workflow](../.github/workflows/container-build.yml) passed on the same commit. It validates `compose.production.yaml`, builds and starts the full application + PostgreSQL + Redis + RabbitMQ stack, verifies registration/login/JWT, OpenAPI `/docs`, evaluator actor creation, rider APIs, order idempotency, signed and duplicate payment webhooks, order lifecycle, and the authenticated support endpoint's expected HTTP 503 when no AI key is configured. [View full-stack runtime run](https://github.com/shasswank/Tomato-Live/actions/runs/51665975190).
 
 ## Local Infrastructure Notes
 - The checked-in `docker-compose.yml` starts Redis and RabbitMQ. PostgreSQL is expected to be available separately; the example local URL uses port `5433`.
