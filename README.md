@@ -55,6 +55,9 @@ mvn test "-Dtest=TrackingEndToEndIT"
 
 GitHub Actions runs two workflows on pushes to `integration/github-workflow` and pull requests targeting `main`: **Tomato-Live CI** provisions PostgreSQL, Redis, and RabbitMQ, then runs `mvn clean verify` and all three end-to-end suites; **Tomato-Live Container Build** validates the production Compose file, builds and starts the complete application stack, checks unauthenticated access, exercises registration/login/JWT-protected API access, and verifies that Flyway migrations were applied.
 
+## Interactive API Documentation
+When the application is running, open [Swagger UI](http://localhost:8080/docs) to explore and execute the API. The generated OpenAPI JSON is available at `http://localhost:8080/v3/api-docs`.
+
 ## Documentation
 - [AGENTS.md](AGENTS.md) — project rules & quick commands
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — module flow, concurrency & Redis GEO design
