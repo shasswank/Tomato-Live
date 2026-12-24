@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: tomato-live-container-${{ github.ref }}
+  group: tomato-live-container-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -39,24 +39,59 @@ jobs:
       - name: Build and start the full production Compose stack
         run: docker compose -f compose.production.yaml up --build -d --wait --wait-timeout 180
 
-      - name: Verify application HTTP readiness and authentication
+      - name: Verify HTTP readiness, registration, login and JWT authentication
         shell: bash
         run: |
+          set -euo pipefail
+
           for attempt in $(seq 1 90); do
             status="$(curl --silent --output /tmp/tomato-auth-response.json --write-out '%{http_code}' http://127.0.0.1:8080/api/auth/me || true)"
             if [ "$status" = "401" ]; then
-              echo "Application is responding and correctly rejects an unauthenticated request (HTTP 401)."
-              exit 0
+              echo "Application is ready and rejects unauthenticated requests (HTTP 401)."
+              break
+            fi
+            if [ "$attempt" -eq 90 ]; then
+              echo "Application did not return the expected HTTP 401 from /api/auth/me."
+              echo "Last HTTP status: ${status:-no response}"
+              if [ -f /tmp/tomato-auth-response.json ]; then
+                cat /tmp/tomato-auth-response.json
+              fi
+              exit 1
             fi
             sleep 2
           done
 
-          echo "Application did not return the expected HTTP 401 from /api/auth/me."
-          echo "Last HTTP status: ${status:-no response}"
-          if [ -f /tmp/tomato-auth-response.json ]; then
-            cat /tmp/tomato-auth-response.json
-          fi
-          exit 1
+          email="ci-smoke-${GITHUB_RUN_ID}@example.com"
+          password="ci-smoke-password-123"
+          jq -n --arg name "GitHub Actions Smoke Test" --arg email "$email" --arg password "$password" \
+            '{name: $name, email: $email, password: $password, role: "CUSTOMER"}' > /tmp/tomato-register-request.json
+
+          register_status="$(curl --silent --show-error --output /tmp/tomato-register-response.json --write-out '%{http_code}' \
+            -H 'Content-Type: application/json' \
+            --data @/tmp/tomato-register-request.json \
+            http://127.0.0.1:8080/api/auth/register)"
+          test "$register_status" = "201"
+
+          jq -n --arg email "$email" --arg password "$password" \
+            '{email: $email, password: $password}' > /tmp/tomato-login-request.json
+          login_status="$(curl --silent --show-error --output /tmp/tomato-login-response.json --write-out '%{http_code}' \
+            -H 'Content-Type: application/json' \
+            --data @/tmp/tomato-login-request.json \
+            http://127.0.0.1:8080/api/auth/login)"
+          test "$login_status" = "200"
+
+          token="$(jq -r '.token // empty' /tmp/tomato-login-response.json)"
+          test -n "$token"
+
+          me_status="$(curl --silent --show-error --output /tmp/tomato-me-response.json --write-out '%{http_code}' \
+            -H "Authorization: Bearer $token" \
+            http://127.0.0.1:8080/api/auth/me)"
+          test "$me_status" = "200"
+          jq -e --arg email "$email" \
+            '.email == $email and .role == "CUSTOMER" and (.userId | type == "number")' \
+            /tmp/tomato-me-response.json > /dev/null
+
+          echo "Registration (201), login (200), and authenticated /api/auth/me (200) passed."
 
       - name: Verify Flyway migrations were applied
         shell: bash
