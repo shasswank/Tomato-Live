@@ -1,6 +1,7 @@
 package com.tomatolive.support.service;
 
 import com.tomatolive.support.exception.AiProviderUnavailableException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -28,6 +29,7 @@ public class OpenAiSupportAiClient implements SupportAiClient {
     private final String apiKey;
     private final String model;
 
+    @Autowired
     public OpenAiSupportAiClient(
             @Value("${tomato.ai.base-url:https://api.openai.com/v1}") String baseUrl,
             @Value("${tomato.ai.api-key:}") String apiKey,
