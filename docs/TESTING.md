@@ -67,6 +67,8 @@ On pushes to `integration/github-workflow` and pull requests targeting `main`, G
 
 CI uses disposable service containers and synthetic credentials; it does not use the developer's local `.env` file or local database.
 
+A separate [Tomato-Live Container Build workflow](../.github/workflows/container-build.yml) validates `compose.production.yaml` with synthetic environment values and builds the Docker image. The first container workflow run passed both steps. Its CI run does not start the full application stack or perform a live deployment.
+
 ## Local Infrastructure Notes
 - The checked-in `docker-compose.yml` starts Redis and RabbitMQ. PostgreSQL is expected to be available separately; the example local URL uses port `5433`.
 - If `mvn spring-boot:run` is running during dispatch E2E testing, it may also consume from `tomato.dispatch.queue`. Stop the local application when you want all consumer activity isolated to the test process.
