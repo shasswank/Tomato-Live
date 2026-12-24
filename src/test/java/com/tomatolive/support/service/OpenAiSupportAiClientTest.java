@@ -53,7 +53,8 @@ class OpenAiSupportAiClientTest {
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header("Authorization", "Bearer test-api-key"))
                 .andExpect(jsonPath("$.model").value("gpt-4o-mini"))
-                .andExpect(jsonPath("$.messages[1].content", containsString("Customer question:\\nWhere is my rider?")))
+                .andExpect(jsonPath("$.messages[1].content", containsString("Customer question:")))
+                .andExpect(jsonPath("$.messages[1].content", containsString("Where is my rider?")))
                 .andExpect(jsonPath("$.messages[1].content", containsString("Order ID: 42")))
                 .andExpect(jsonPath("$.messages[1].content", containsString("Classified delay reason: RIDER_ASSIGNMENT_PENDING")))
                 .andRespond(withSuccess(
