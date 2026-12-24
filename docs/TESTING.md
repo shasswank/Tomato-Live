@@ -67,7 +67,7 @@ On pushes to `integration/github-workflow` and pull requests targeting `main`, G
 
 CI uses disposable service containers and synthetic credentials; it does not use the developer's local `.env` file or local database.
 
-A separate [Tomato-Live Container Build workflow](../.github/workflows/container-build.yml) validates `compose.production.yaml` with synthetic environment values and builds the Docker image. The first container workflow run passed both steps. Its CI run does not start the full application stack or perform a live deployment.
+A separate [Tomato-Live Container Build workflow](../.github/workflows/container-build.yml) uses synthetic environment values to validate `compose.production.yaml`, build and start the full application + PostgreSQL + Redis + RabbitMQ stack, poll `GET /api/auth/me` until it returns the expected unauthenticated `401`, and query PostgreSQL to confirm Flyway migration history exists. On failure it prints service logs, then stops the Compose stack without deleting volumes. This is an ephemeral CI smoke test, not a deployment; it does not use the developer's `.env`.
 
 ## Local Infrastructure Notes
 - The checked-in `docker-compose.yml` starts Redis and RabbitMQ. PostgreSQL is expected to be available separately; the example local URL uses port `5433`.
