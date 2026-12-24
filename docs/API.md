@@ -1,5 +1,12 @@
 # Tomato-Live API Reference
 
+## OpenAPI documentation
+- Interactive Swagger UI: `GET /docs`
+- OpenAPI JSON: `GET /v3/api-docs`
+- OpenAPI YAML: `GET /v3/api-docs.yaml`
+
+The specification is generated from the running Spring MVC controllers using Springdoc OpenAPI.
+
 All protected endpoints expect `Authorization: Bearer <jwt>`. Errors follow:
 ```json
 {
