@@ -9,6 +9,8 @@ import com.tomatolive.order.repository.OrderRepository;
 import com.tomatolive.restaurant.entity.RestaurantLocation;
 import com.tomatolive.restaurant.service.RestaurantLocationService;
 import com.tomatolive.rider.dto.NearbyRider;
+import com.tomatolive.rider.entity.Rider;
+import com.tomatolive.rider.repository.RiderRepository;
 import com.tomatolive.rider.service.RiderService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,17 +35,20 @@ public class DispatchService {
     private final OrderRepository orderRepository;
     private final DispatchOfferRepository dispatchOfferRepository;
     private final RiderService riderService;
+    private final RiderRepository riderRepository;
     private final RestaurantLocationService restaurantLocationService;
 
     public DispatchService(
             OrderRepository orderRepository,
             DispatchOfferRepository dispatchOfferRepository,
             RiderService riderService,
+            RiderRepository riderRepository,
             RestaurantLocationService restaurantLocationService
     ) {
         this.orderRepository = orderRepository;
         this.dispatchOfferRepository = dispatchOfferRepository;
         this.riderService = riderService;
+        this.riderRepository = riderRepository;
         this.restaurantLocationService = restaurantLocationService;
     }
 
@@ -101,12 +106,34 @@ public class DispatchService {
                         previouslyOfferedRiderIds.add(offer.getRiderId())
                 );
 
-        NearbyRider selectedRider = nearbyRiders.stream()
-                .filter(rider ->
-                        !previouslyOfferedRiderIds.contains(rider.riderId())
-                )
-                .findFirst()
-                .orElse(null);
+        // A pending offer reserves one unit of rider capacity. Lock the rider row
+        // before checking reservations so concurrent orders cannot overbook the
+        // same rider while creating offers.
+        NearbyRider selectedRider = null;
+        for (NearbyRider candidate : nearbyRiders) {
+            if (previouslyOfferedRiderIds.contains(candidate.riderId())) {
+                continue;
+            }
+
+            Rider lockedRider = riderRepository.findByIdForUpdate(candidate.riderId())
+                    .orElse(null);
+            if (lockedRider == null || !lockedRider.isAvailable()) {
+                continue;
+            }
+
+            long pendingReservations =
+                    dispatchOfferRepository.countByRiderIdAndStatusAndExpiresAtAfter(
+                            lockedRider.getId(),
+                            DispatchOffer.Status.PENDING,
+                            OffsetDateTime.now(ZoneOffset.UTC)
+                    );
+            if (lockedRider.getActiveOrders() + pendingReservations >= lockedRider.getCapacity()) {
+                continue;
+            }
+
+            selectedRider = candidate;
+            break;
+        }
 
         if (selectedRider == null) {
             log.warn(
