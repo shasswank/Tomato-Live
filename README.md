@@ -25,12 +25,21 @@ docker compose up -d --wait
 ### 2. Configure Environment
 Copy `.env.example` to `.env` and fill in local values for PostgreSQL, JWT (32+ bytes), payment webhook secret, Redis, RabbitMQ, and `TOMATO_EVAL_ENABLED`. Never commit `.env`.
 
-### 3. Run the Application
+### 3. Run the Application Locally
 ```bash
 mvn spring-boot:run
 ```
 
-### 4. Run Tests
+### 4. Run the Full Containerized Stack
+The production-oriented Compose file starts the application, PostgreSQL, Redis, and RabbitMQ on a private Compose network. It publishes only the application port.
+
+```bash
+docker compose -f compose.production.yaml up --build -d
+```
+
+Check application logs with `docker compose -f compose.production.yaml logs -f app`. Stop the stack with `docker compose -f compose.production.yaml down`; add `-v` only when you intentionally want to delete persistent database/broker/cache volumes.
+
+### 5. Run Tests
 ```bash
 # Fast unit & controller tests (no external infrastructure)
 mvn test "-Dtest=!TomatoLiveApplicationTests"
