@@ -98,7 +98,7 @@ jobs:
           curl --fail --silent --show-error --location http://127.0.0.1:8080/docs -o /tmp/tomato-swagger-ui.html
           grep -qi 'swagger-ui' /tmp/tomato-swagger-ui.html
           curl --fail --silent --show-error http://127.0.0.1:8080/v3/api-docs -o /tmp/tomato-openapi.json
-          jq -e '.openapi and (.paths | has("/api/orders") and has("/api/orders/{id}") and has("/api/orders/{id}/status") and has("/api/orders/{id}/track") and has("/api/riders/{id}/location") and has("/api/riders/{id}/offers") and has("/api/riders/{id}/offers/{offerId}/accept") and has("/api/payments/webhook") and has("/api/eval/actors"))' /tmp/tomato-openapi.json > /dev/null
+          jq -e '.openapi and (.paths | has("/api/orders") and has("/api/orders/{id}") and has("/api/orders/{id}/status") and has("/api/orders/{id}/track") and has("/api/riders/{id}/location") and has("/api/riders/{id}/offers") and has("/api/riders/{id}/offers/{offerId}/accept") and has("/api/payments/webhook") and has("/api/eval/actors") and has("/api/support/ask"))' /tmp/tomato-openapi.json > /dev/null
 
           near_lat=28.6139
           near_lng=77.2090
@@ -190,7 +190,15 @@ jobs:
           test "$get_status" = "200"
           jq -e --argjson id "$order_id" '.id == $id and .status == "ACCEPTED" and .total == 125.50' /tmp/tomato-order-get.json > /dev/null
 
-          echo "OpenAPI /docs, evaluator actor creation, rider offers/location/heartbeat, order idempotency, signed payment webhook, and order lifecycle checks passed."
+          support_status="$(curl --silent --show-error --output /tmp/tomato-support-response.json --write-out '%{http_code}' \
+            -X POST -H 'Content-Type: application/json' \
+            -H "Authorization: Bearer $customer_token" \
+            --data "{\"orderId\":$order_id,\"question\":\"Why is my order waiting?\"}" \
+            http://127.0.0.1:8080/api/support/ask)"
+          test "$support_status" = "503"
+          jq -e '.status == 503 and (.message | contains("TOMATO_OPENAI_API_KEY"))' /tmp/tomato-support-response.json > /dev/null
+
+          echo "OpenAPI /docs, evaluator actors, rider APIs, order idempotency, signed payment webhook, order lifecycle, and grounded support endpoint checks passed."
 
       - name: Verify Flyway migrations were applied
         shell: bash
