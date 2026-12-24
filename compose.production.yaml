@@ -1,4 +1,4 @@
-name: tomato-live
+name: tomato-live-fullstack
 
 services:
   postgres:
