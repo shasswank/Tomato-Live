@@ -90,9 +90,13 @@ class RiderOfflineExpiryEndToEndIT {
         assertTrue(nearby.stream().noneMatch(candidate -> candidate.riderId().equals(riderId)),
                 "A rider with an expired heartbeat must never be returned as online");
 
-        assertTrue(redisTemplate.opsForGeo().position(
+        List<?> geoPositions = redisTemplate.opsForGeo().position(
                 RiderLocationStore.GEO_KEY, riderId.toString()
-        ).isEmpty(), "Expired rider must be lazily removed from the Redis GEO index");
+        );
+        assertTrue(
+                geoPositions == null || geoPositions.isEmpty() || geoPositions.getFirst() == null,
+                "Expired rider must be lazily removed from the Redis GEO index"
+        );
     }
 
     private void awaitOffline(String heartbeatKey) {
