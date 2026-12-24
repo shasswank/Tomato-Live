@@ -1,14 +1,16 @@
 # Tomato-Live
 
+[![Tomato-Live CI](https://github.com/shasswank/Tomato-Live/actions/workflows/ci.yml/badge.svg?branch=integration/github-workflow)](https://github.com/shasswank/Tomato-Live/actions/workflows/ci.yml)
+
 Real-time food ordering and delivery backend built with Java 21, Spring Boot 4.2.1, PostgreSQL 19, Redis 7 (GEO + TTL heartbeats), and RabbitMQ using a modular monolith architecture.
 
 ## Tech Stack
-- **Language / Framework:** Java 21, Spring Boot 4.2.1, Maven 3.9.16
-- **Database:** PostgreSQL 19 (`localhost:5433/tomato_live`), Flyway (`V1`–`V5`), Hibernate (`ddl-auto=validate`)
+- **Language / Framework:** Java 21, Spring Boot 4.2.1, Maven 3.9.x
+- **Database:** PostgreSQL 19, Flyway (V1–V5), Hibernate (`ddl-auto=validate`)
 - **Proximity & Presence:** Redis 7 (`riders:geo` + 60s `rider:heartbeat:{id}` TTL keys)
 - **Messaging:** RabbitMQ (`tomato.dispatch.exchange` / `tomato.dispatch.queue`) + transactional outbox
 - **Security:** Spring Security + stateless HS256 JWT (Nimbus via `oauth2-resource-server`) + BCrypt
-- **Testing:** JUnit 5, Mockito, Spring MockMvc, Spring Boot E2E (`DispatchEndToEndIT`)
+- **Testing:** JUnit 5, Mockito, Spring MockMvc, PostgreSQL/Redis/RabbitMQ-backed end-to-end tests
 
 ## Quick Start
 
@@ -18,9 +20,10 @@ docker compose up -d --wait
 ```
 - Redis: `localhost:6379`
 - RabbitMQ AMQP: `localhost:5672` | Management UI: `http://localhost:15672`
+- PostgreSQL: configure the local instance using `.env.example` (default example URL: `localhost:5433`).
 
 ### 2. Configure Environment
-Copy `.env.example` to `.env` (never commit `.env`) and fill in local values for PostgreSQL, JWT (`32+` bytes), payment webhook secret, Redis, RabbitMQ, and `TOMATO_EVAL_ENABLED`.
+Copy `.env.example` to `.env` and fill in local values for PostgreSQL, JWT (32+ bytes), payment webhook secret, Redis, RabbitMQ, and `TOMATO_EVAL_ENABLED`. Never commit `.env`.
 
 ### 3. Run the Application
 ```bash
@@ -29,15 +32,19 @@ mvn spring-boot:run
 
 ### 4. Run Tests
 ```bash
-# Fast unit & controller tests (no infra required)
+# Fast unit & controller tests (no external infrastructure)
 mvn test "-Dtest=!TomatoLiveApplicationTests"
 
-# Full build & verification (requires PostgreSQL + Redis + RabbitMQ + .env)
+# Full build and application-context verification
 mvn clean verify
 
-# Isolated dispatch end-to-end test (creates & cleans up synthetic Bengaluru data)
+# Individual infrastructure-backed end-to-end suites
 mvn test "-Dtest=DispatchEndToEndIT"
+mvn test "-Dtest=PaymentWebhookEndToEndIT"
+mvn test "-Dtest=TrackingEndToEndIT"
 ```
+
+GitHub Actions runs `mvn clean verify` and all three end-to-end suites on pushes to `integration/github-workflow` and pull requests targeting `main`. The workflow provisions PostgreSQL, Redis, and RabbitMQ as disposable CI services.
 
 ## Documentation
 - [AGENTS.md](AGENTS.md) — project rules & quick commands
