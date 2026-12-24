@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -59,6 +60,7 @@ class DispatchLoadEndToEndIT {
     @Autowired private OrderService orderService;
     @Autowired private RiderOfferService riderOfferService;
     @Autowired private JdbcTemplate jdbcTemplate;
+    @Autowired private StringRedisTemplate redisTemplate;
     @Autowired private NamedParameterJdbcTemplate namedJdbc;
 
     private final List<Long> userIds = new CopyOnWriteArrayList<>();
@@ -86,9 +88,8 @@ class DispatchLoadEndToEndIT {
 
         for (Long riderId : riderIds) {
             jdbcTemplate.update("DELETE FROM dispatch_offers WHERE rider_id = ?", riderId);
-            jdbcTemplate.update("DELETE FROM riders WHERE id = ?", riderId);
-            jdbcTemplate.update("DELETE FROM rider_heartbeat WHERE rider_id = ?", riderId);
-            jdbcTemplate.update("DELETE FROM users WHERE id = ?", riderUserIds.get(riderId));
+            redisTemplate.opsForGeo().remove("riders:geo", riderId.toString());
+            redisTemplate.delete("rider:heartbeat:" + riderId);
             jdbcTemplate.update("DELETE FROM riders WHERE id = ?", riderId);
         }
 
