@@ -23,7 +23,7 @@ docker compose up -d --wait
 - PostgreSQL: configure the local instance using `.env.example` (default example URL: `localhost:5433`).
 
 ### 2. Configure Environment
-Copy the tracked `.env.example` template to your private `.env`, then replace the placeholders with your machine's values. On Windows PowerShell run `Copy-Item .env.example .env`; on macOS/Linux run `cp .env.example .env`. The template lists the environment keys required by the application and Compose setup. Keep `.env` local—never commit it. When a new environment variable is added to the application or Compose configuration, update `.env.example` with a safe placeholder (never a real credential).
+If `.env` does not exist, create it from the tracked `.env.example` template, then replace the placeholders with your machine's values. On Windows PowerShell run `if (-not (Test-Path .env)) { Copy-Item .env.example .env }`; on macOS/Linux run `test -f .env || cp .env.example .env`. If `.env` already exists, do not overwrite it—merge only missing keys from the example and preserve your real local credentials. The template lists the environment keys required by the application and Compose setup. Keep `.env` local—never commit it. When a new environment variable is added to the application or Compose configuration, update `.env.example` with a safe placeholder (never a real credential).
 
 ### 3. Run the Application Locally
 ```bash
