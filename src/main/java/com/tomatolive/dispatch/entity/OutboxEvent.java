@@ -75,8 +75,15 @@ public class OutboxEvent {
     }
 
     public void recordFailure(String error) {
+        recordFailure(error, Integer.MAX_VALUE);
+    }
+
+    public void recordFailure(String error, int maxRetries) {
         this.retryCount++;
         this.lastError = error;
+        if (this.retryCount >= maxRetries) {
+            this.status = "FAILED";
+        }
     }
 
     public Long getId() {

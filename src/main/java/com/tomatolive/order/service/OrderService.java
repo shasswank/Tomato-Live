@@ -8,10 +8,12 @@ import com.tomatolive.order.entity.PaymentStatus;
 import com.tomatolive.order.repository.OrderRepository;
 import com.tomatolive.rider.entity.Rider;
 import com.tomatolive.rider.repository.RiderRepository;
+import com.tomatolive.tracking.event.OrderTrackingChangedEvent;
 import com.tomatolive.user.entity.Role;
 import com.tomatolive.user.entity.User;
 import com.tomatolive.user.repository.UserRepository;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -31,17 +33,20 @@ public class OrderService {
     private final UserRepository userRepository;
     private final RiderRepository riderRepository;
     private final OutboxEventService outboxEventService;
+    private final ApplicationEventPublisher eventPublisher;
 
     public OrderService(
             OrderRepository orderRepository,
             UserRepository userRepository,
             RiderRepository riderRepository,
-            OutboxEventService outboxEventService
+            OutboxEventService outboxEventService,
+            ApplicationEventPublisher eventPublisher
     ) {
         this.orderRepository = orderRepository;
         this.userRepository = userRepository;
         this.riderRepository = riderRepository;
         this.outboxEventService = outboxEventService;
+        this.eventPublisher = eventPublisher;
     }
 
     // CREATE ORDER
@@ -195,7 +200,12 @@ public class OrderService {
             Long requesterUserId,
             Role requesterRole
     ) {
-        Order order = findOrder(orderId);
+        // Lock the order row so concurrent status updates and offer acceptance serialize cleanly.
+        Order order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException(
+                                "Order not found with ID: " + orderId
+                        ));
 
         // First verify ownership or assignment.
         verifyOrderAccess(order, requesterUserId, requesterRole);
@@ -268,11 +278,26 @@ public class OrderService {
 
         Order savedOrder = orderRepository.save(order);
 
+        // Release rider capacity once an assigned order is delivered.
+        if (currentStatus == OrderStatus.PICKED_UP
+                && newStatus == OrderStatus.DELIVERED
+                && savedOrder.getAssignedRiderId() != null) {
+            riderRepository.findByIdForUpdate(savedOrder.getAssignedRiderId())
+                    .ifPresent(rider -> {
+                        if (rider.getActiveOrders() > 0) {
+                            rider.setActiveOrders(rider.getActiveOrders() - 1);
+                            riderRepository.save(rider);
+                        }
+                    });
+        }
+
         // Create an outbox event when the order becomes READY.
         // The order update and outbox insert participate in the same transaction.
         if (newStatus == OrderStatus.READY) {
             outboxEventService.createOrderReadyEvent(savedOrder);
         }
+
+        eventPublisher.publishEvent(new OrderTrackingChangedEvent(savedOrder.getId()));
 
         return savedOrder;
     }
@@ -334,12 +359,22 @@ public class OrderService {
     @Transactional
     public Order markPaymentSucceeded(Long orderId, BigDecimal amount) {
 
-        Order order = findOrder(orderId);
+        Order order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException(
+                                "Order not found with ID: " + orderId
+                        ));
 
         if (amount == null || order.getTotal().compareTo(amount) != 0) {
             throw new IllegalStateException(
                     "Payment amount does not match order total for order "
                             + orderId
+            );
+        }
+
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            throw new IllegalStateException(
+                    "Cannot mark payment succeeded for cancelled order " + orderId
             );
         }
 

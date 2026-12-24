@@ -152,4 +152,14 @@ class PaymentWebhookServiceTest {
         assertThrows(IllegalArgumentException.class, () -> service.processWebhook("t=1,v1=ok", "{\"id\":\"e1\",\"type\":\"payment.succeeded\",\"data\":{\"amount\":10}}"));
         assertThrows(IllegalArgumentException.class, () -> service.processWebhook("t=1,v1=ok", "{\"id\":\"e1\",\"type\":\"payment.succeeded\",\"data\":{\"order_id\":1,\"amount\":0}}"));
     }
+
+    @Test
+    void processWebhook_rejectsAmountExceedingNumeric10Scale2() {
+        String tooManyDecimals = "{\"id\":\"e2\",\"type\":\"payment.succeeded\",\"data\":{\"order_id\":1,\"amount\":100.123}}";
+        String tooManyIntegerDigits = "{\"id\":\"e3\",\"type\":\"payment.succeeded\",\"data\":{\"order_id\":1,\"amount\":100000000.00}}";
+
+        assertThrows(IllegalArgumentException.class, () -> service.processWebhook("t=1,v1=ok", tooManyDecimals));
+        assertThrows(IllegalArgumentException.class, () -> service.processWebhook("t=1,v1=ok", tooManyIntegerDigits));
+        verifyNoInteractions(paymentEventRepository, orderService);
+    }
 }

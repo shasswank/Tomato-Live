@@ -1,0 +1,59 @@
+# Tomato-Live API Reference
+
+All protected endpoints expect `Authorization: Bearer <jwt>`. Errors follow:
+```json
+{
+  "timestamp": "2026-12-24T08:30:00Z",
+  "status": 400,
+  "error": "Bad Request",
+  "message": "Validation failed",
+  "path": "/api/orders",
+  "details": {}
+}
+```
+
+## Authentication
+| Method | Endpoint | Auth | Purpose |
+|---|---|---|---|
+| `POST` | `/api/auth/register` | Public | Register `CUSTOMER`, `RESTAURANT`, or `RIDER` (`ADMIN` self-register blocked) |
+| `POST` | `/api/auth/login` | Public | Authenticate and receive Bearer JWT |
+| `GET` | `/api/auth/me` | Authenticated | Return current user's `userId`, `email`, `role` |
+
+## Orders
+| Method | Endpoint | Role | Purpose |
+|---|---|---|---|
+| `POST` | `/api/orders` | `CUSTOMER` | Create order (supports optional `Idempotency-Key` header) |
+| `GET` | `/api/orders/{id}` | Owner / Assigned Rider / `ADMIN` | Fetch order (`id`, `status`, `total`) |
+| `POST` | `/api/orders/{id}/status` | Role & transition restricted | Transition `PLACED -> ACCEPTED -> READY -> PICKED_UP -> DELIVERED` or `CANCELLED` |
+| `GET` | `/api/orders/{id}/track` | Owner `CUSTOMER` / `ADMIN` | SSE stream (`event: tracking`) with live status, rider location, online flag, `distance_km`, and `eta_minutes` |
+
+- `PLACED -> ACCEPTED` requires `payment_status == PAID`.
+- `ACCEPTED -> READY` inserts an `ORDER_READY` outbox event.
+- `PICKED_UP -> DELIVERED` decrements the assigned rider's `active_orders`.
+- `GET /api/orders/{id}/track` computes real ETA to restaurant pickup when `READY` with assigned rider coordinates; returns `eta_minutes: null` after `PICKED_UP` until delivery coordinates are added. Closes automatically on `DELIVERED`/`CANCELLED`.
+
+## Payments
+| Method | Endpoint | Auth | Purpose |
+|---|---|---|---|
+| `POST` | `/api/payments/webhook` | Public + HMAC-SHA256 | Process `payment.succeeded` / `payment.failed` idempotently |
+
+Required header: `X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>`.
+
+## Restaurants
+| Method | Endpoint | Role | Purpose |
+|---|---|---|---|
+| `PUT` | `/api/restaurants/{userId}/location` | Owner `RESTAURANT` / `ADMIN` | Set/update pickup coordinates (`lat`, `lng`) |
+| `GET` | `/api/restaurants/{userId}/location` | Owner `RESTAURANT` / `ADMIN` | Read current pickup coordinates |
+
+## Riders & Dispatch Offers
+| Method | Endpoint | Role | Purpose |
+|---|---|---|---|
+| `POST` | `/api/riders/{id}/location` | Owner `RIDER` / `ADMIN` | Update GPS in PostgreSQL + Redis GEO + refresh 60s heartbeat TTL |
+| `POST` | `/api/riders/{id}/heartbeat` | Owner `RIDER` / `ADMIN` | Refresh Redis GEO & 60s TTL using last saved GPS (no DB write) |
+| `GET` | `/api/riders/{id}/offers` | Owner `RIDER` / `ADMIN` | List active unexpired `PENDING` offers (`{ "offers": [{ "offer_id", "order_id" }] }`) |
+| `POST` | `/api/riders/{id}/offers/{offerId}/accept` | Owner `RIDER` / `ADMIN` | Atomically accept offer, assign rider, increment `active_orders` |
+
+## Evaluation Utility
+| Method | Endpoint | Flag | Purpose |
+|---|---|---|---|
+| `POST` | `/api/eval/actors` | `app.eval.enabled=true` | Seed riders, restaurants (with pickup location), and customers with JWTs |

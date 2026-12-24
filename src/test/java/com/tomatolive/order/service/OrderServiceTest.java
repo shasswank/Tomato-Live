@@ -6,8 +6,10 @@ import com.tomatolive.order.entity.Order;
 import com.tomatolive.order.entity.OrderStatus;
 import com.tomatolive.order.entity.PaymentStatus;
 import com.tomatolive.order.repository.OrderRepository;
+import com.tomatolive.rider.entity.Rider;
 import com.tomatolive.rider.repository.RiderRepository;
 import com.tomatolive.user.entity.Role;
+import org.springframework.test.util.ReflectionTestUtils;
 import com.tomatolive.user.entity.User;
 import com.tomatolive.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
@@ -30,6 +32,8 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 import com.tomatolive.dispatch.service.OutboxEventService;
+import com.tomatolive.tracking.event.OrderTrackingChangedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 
 @ExtendWith(MockitoExtension.class)
 class OrderServiceTest {
@@ -45,6 +49,9 @@ class OrderServiceTest {
 
     @Mock
     private OutboxEventService outboxEventService;
+
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
     private OrderService orderService;
@@ -219,7 +226,7 @@ class OrderServiceTest {
             order.setPaymentStatus(PaymentStatus.PAID);
         }
 
-        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(order));
         when(orderRepository.save(order)).thenReturn(order);
 
         Order updated = orderService.updateOrderStatus(
@@ -235,7 +242,7 @@ class OrderServiceTest {
         Order order = orderWithStatus(OrderStatus.PLACED, "300.00");
         order.setPaymentStatus(PaymentStatus.PENDING);
 
-        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(order));
 
         IllegalStateException ex = assertThrows(
                 IllegalStateException.class,
@@ -253,7 +260,7 @@ class OrderServiceTest {
         Order order = orderWithStatus(OrderStatus.PLACED, "300.00");
         order.setPaymentStatus(PaymentStatus.FAILED);
 
-        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(order));
 
         assertThrows(
                 IllegalStateException.class,
@@ -271,7 +278,7 @@ class OrderServiceTest {
     void markPaymentSucceeded_setsPaidAndPaidAt() {
         Order order = orderWithStatus(OrderStatus.PLACED, "450.00");
 
-        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(order));
         when(orderRepository.save(order)).thenReturn(order);
 
         Order updated = orderService.markPaymentSucceeded(
@@ -287,7 +294,7 @@ class OrderServiceTest {
     void markPaymentSucceeded_rejectsAmountMismatch() {
         Order order = orderWithStatus(OrderStatus.PLACED, "450.00");
 
-        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(order));
 
         assertThrows(
                 IllegalStateException.class,
@@ -296,6 +303,22 @@ class OrderServiceTest {
                 )
         );
 
+        assertEquals(PaymentStatus.PENDING, order.getPaymentStatus());
+        verify(orderRepository, never()).save(any(Order.class));
+    }
+
+    @Test
+    void markPaymentSucceeded_rejectsCancelledOrder() {
+        Order order = orderWithStatus(OrderStatus.CANCELLED, "450.00");
+
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(order));
+
+        IllegalStateException ex = assertThrows(
+                IllegalStateException.class,
+                () -> orderService.markPaymentSucceeded(1L, new BigDecimal("450.00"))
+        );
+
+        assertTrue(ex.getMessage().contains("cancelled"));
         assertEquals(PaymentStatus.PENDING, order.getPaymentStatus());
         verify(orderRepository, never()).save(any(Order.class));
     }
@@ -333,7 +356,7 @@ class OrderServiceTest {
     void updateOrderStatus_rejectsInvalidTransitions(OrderStatus from, OrderStatus to) {
         Order order = orderWithStatus(from, "300.00");
 
-        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(order));
 
         IllegalStateException ex = assertThrows(
                 IllegalStateException.class,
@@ -348,7 +371,7 @@ class OrderServiceTest {
 
     @Test
     void updateOrderStatus_throwsNotFoundWhenOrderMissing() {
-        when(orderRepository.findById(42L)).thenReturn(Optional.empty());
+        when(orderRepository.findByIdForUpdate(42L)).thenReturn(Optional.empty());
 
         assertThrows(
                 ResourceNotFoundException.class,
@@ -367,7 +390,7 @@ class OrderServiceTest {
         Order order = orderWithStatus(OrderStatus.PICKED_UP, "300.00");
         order.setCustomerUserId(CUSTOMER_ID);
 
-        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(order));
 
         assertThrows(
                 AccessDeniedException.class,
@@ -384,7 +407,7 @@ class OrderServiceTest {
         Order order = orderWithStatus(OrderStatus.PLACED, "300.00");
         order.setPaymentStatus(PaymentStatus.PAID);
 
-        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(order));
 
         assertThrows(
                 AccessDeniedException.class,
@@ -401,7 +424,7 @@ class OrderServiceTest {
         Order order = orderWithStatus(OrderStatus.PICKED_UP, "300.00");
         order.setRestaurantUserId(10L);
 
-        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(order));
 
         assertThrows(
                 AccessDeniedException.class,
@@ -418,7 +441,7 @@ class OrderServiceTest {
         Order order = orderWithStatus(OrderStatus.PLACED, "300.00");
         order.setCustomerUserId(CUSTOMER_ID);
 
-        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(order));
         when(orderRepository.save(order)).thenReturn(order);
 
         Order updated = orderService.updateOrderStatus(
@@ -427,6 +450,46 @@ class OrderServiceTest {
 
         assertEquals(OrderStatus.CANCELLED, updated.getStatus());
         verify(orderRepository).save(order);
+    }
+
+    @Test
+    void updateOrderStatus_deliveredDecrementsAssignedRiderActiveOrders() {
+        Order order = orderWithStatus(OrderStatus.PICKED_UP, "300.00");
+        order.setAssignedRiderId(9L);
+        Rider rider = new Rider(21L, "Rider 9", 2);
+        ReflectionTestUtils.setField(rider, "id", 9L);
+        rider.setActiveOrders(2);
+
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.save(order)).thenReturn(order);
+        when(riderRepository.findByIdForUpdate(9L)).thenReturn(Optional.of(rider));
+
+        Order updated = orderService.updateOrderStatus(
+                1L, OrderStatus.DELIVERED, ADMIN_ID, Role.ADMIN
+        );
+
+        assertEquals(OrderStatus.DELIVERED, updated.getStatus());
+        assertEquals(1, rider.getActiveOrders());
+        verify(riderRepository).save(rider);
+        verify(eventPublisher).publishEvent(any(OrderTrackingChangedEvent.class));
+    }
+
+    @Test
+    void updateOrderStatus_deliveredDoesNotDecrementBelowZero() {
+        Order order = orderWithStatus(OrderStatus.PICKED_UP, "300.00");
+        order.setAssignedRiderId(9L);
+        Rider rider = new Rider(21L, "Rider 9", 2);
+        ReflectionTestUtils.setField(rider, "id", 9L);
+        rider.setActiveOrders(0);
+
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.save(order)).thenReturn(order);
+        when(riderRepository.findByIdForUpdate(9L)).thenReturn(Optional.of(rider));
+
+        orderService.updateOrderStatus(1L, OrderStatus.DELIVERED, ADMIN_ID, Role.ADMIN);
+
+        assertEquals(0, rider.getActiveOrders());
+        verify(riderRepository, never()).save(any(Rider.class));
     }
 
     // ---------- TEST HELPERS ----------

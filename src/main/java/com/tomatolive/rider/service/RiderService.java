@@ -11,6 +11,13 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.tomatolive.rider.dto.RiderHeartbeatResponse;
+import com.tomatolive.tracking.event.RiderLocationUpdatedEvent;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
+
+
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -18,18 +25,22 @@ import java.util.List;
 @Service
 public class RiderService {
 
+    private static final Logger log = LoggerFactory.getLogger(RiderService.class);
+
     private final RiderRepository riderRepository;
     private final RiderLocationStore locationStore;
     private final RiderProperties riderProperties;
+    private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
     @Autowired
     public RiderService(
             RiderRepository riderRepository,
             RiderLocationStore locationStore,
-            RiderProperties riderProperties
+            RiderProperties riderProperties,
+            ApplicationEventPublisher eventPublisher
     ) {
-        this(riderRepository, locationStore, riderProperties, Clock.systemUTC());
+        this(riderRepository, locationStore, riderProperties, eventPublisher, Clock.systemUTC());
     }
 
     RiderService(
@@ -38,9 +49,20 @@ public class RiderService {
             RiderProperties riderProperties,
             Clock clock
     ) {
+        this(riderRepository, locationStore, riderProperties, event -> {}, clock);
+    }
+
+    RiderService(
+            RiderRepository riderRepository,
+            RiderLocationStore locationStore,
+            RiderProperties riderProperties,
+            ApplicationEventPublisher eventPublisher,
+            Clock clock
+    ) {
         this.riderRepository = riderRepository;
         this.locationStore = locationStore;
         this.riderProperties = riderProperties;
+        this.eventPublisher = eventPublisher;
         this.clock = clock;
     }
 
@@ -69,7 +91,50 @@ public class RiderService {
         rider.recordLocation(lat, lng, now);
         riderRepository.save(rider);
 
+        eventPublisher.publishEvent(new RiderLocationUpdatedEvent(riderId, lat, lng, now));
+
         return new LocationUpdateResponse(riderId, lat, lng, true, now);
+    }
+
+    @Transactional(readOnly = true)
+    public RiderHeartbeatResponse heartbeat(
+            Long riderId,
+            Long requesterUserId,
+            boolean isAdmin
+    ) {
+        Rider rider = riderRepository.findById(riderId)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException(
+                                "Rider not found with ID: " + riderId
+                        )
+                );
+
+        // Verify rider ownership.
+        if (!isAdmin && (rider.getUserId() == null
+                || !rider.getUserId().equals(requesterUserId))) {
+            throw new AccessDeniedException(
+                    "You cannot send a heartbeat for another rider"
+            );
+        }
+
+        // A heartbeat requires previously saved GPS coordinates.
+        if (rider.getLastLat() == null || rider.getLastLng() == null) {
+            throw new IllegalStateException(
+                    "Rider location is not available. Update location first."
+            );
+        }
+
+        Instant now = clock.instant();
+
+        // Restore GEO membership and refresh the heartbeat TTL.
+        locationStore.saveLocation(
+                riderId,
+                rider.getLastLat(),
+                rider.getLastLng(),
+                now
+        );
+
+        return new RiderHeartbeatResponse(riderId, true, now);
     }
 
     @Transactional(readOnly = true)
@@ -88,14 +153,55 @@ public class RiderService {
         var ridersById = riderRepository.findAllById(candidateIds).stream()
                 .collect(java.util.stream.Collectors.toMap(Rider::getId, r -> r));
 
-        return candidates.stream()
-                .filter(c -> {
-                    Rider rider = ridersById.get(c.riderId());
-                    return rider != null && rider.isAvailable() && rider.hasCapacity();
-                })
-                .limit(limit)
-                .toList();
+        List<NearbyRider> eligible = new java.util.ArrayList<>();
+        int missingCount = 0;
+        int unavailableCount = 0;
+        int atCapacityCount = 0;
+
+        for (NearbyRider candidate : candidates) {
+            Rider rider = ridersById.get(candidate.riderId());
+            if (rider == null) {
+                missingCount++;
+                log.debug("Rejected candidate rider {}: not found in database", candidate.riderId());
+                continue;
+            }
+            if (!rider.isAvailable()) {
+                unavailableCount++;
+                log.debug("Rejected candidate rider {}: marked unavailable", candidate.riderId());
+                continue;
+            }
+            if (!rider.hasCapacity()) {
+                atCapacityCount++;
+                log.debug(
+                        "Rejected candidate rider {}: at capacity ({}/{})",
+                        candidate.riderId(),
+                        rider.getActiveOrders(),
+                        rider.getCapacity()
+                );
+                continue;
+            }
+            if (eligible.size() < limit) {
+                eligible.add(candidate);
+            }
+        }
+
+        if (eligible.isEmpty()) {
+            log.info(
+                    "No eligible riders near ({}, {}) within {} km after DB filtering: onlineCandidates={}, missingInDb={}, unavailable={}, atCapacity={}",
+                    lat,
+                    lng,
+                    radiusKm,
+                    candidates.size(),
+                    missingCount,
+                    unavailableCount,
+                    atCapacityCount
+            );
+        }
+
+        return eligible;
     }
+
+
 
     public double getDefaultSearchRadiusKm() {
         return riderProperties.defaultSearchRadiusKm();

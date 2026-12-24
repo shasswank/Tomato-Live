@@ -15,6 +15,10 @@ public class RabbitMQConfig {
     public static final String DISPATCH_QUEUE = "tomato.dispatch.queue";
     public static final String DISPATCH_ROUTING_KEY = "order.ready";
 
+    public static final String DISPATCH_DLX = "tomato.dispatch.dlx";
+    public static final String DISPATCH_DLQ = "tomato.dispatch.dlq";
+    public static final String DISPATCH_DLQ_ROUTING_KEY = "order.ready.dead";
+
     @Bean
     public DirectExchange dispatchExchange() {
         return new DirectExchange(DISPATCH_EXCHANGE, true, false);
@@ -34,5 +38,26 @@ public class RabbitMQConfig {
                 .bind(dispatchQueue)
                 .to(dispatchExchange)
                 .with(DISPATCH_ROUTING_KEY);
+    }
+
+    @Bean
+    public DirectExchange dispatchDeadLetterExchange() {
+        return new DirectExchange(DISPATCH_DLX, true, false);
+    }
+
+    @Bean
+    public Queue dispatchDeadLetterQueue() {
+        return QueueBuilder.durable(DISPATCH_DLQ).build();
+    }
+
+    @Bean
+    public Binding dispatchDeadLetterBinding(
+            Queue dispatchDeadLetterQueue,
+            DirectExchange dispatchDeadLetterExchange
+    ) {
+        return BindingBuilder
+                .bind(dispatchDeadLetterQueue)
+                .to(dispatchDeadLetterExchange)
+                .with(DISPATCH_DLQ_ROUTING_KEY);
     }
 }

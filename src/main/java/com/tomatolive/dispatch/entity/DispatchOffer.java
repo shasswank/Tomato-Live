@@ -3,6 +3,7 @@ package com.tomatolive.dispatch.entity;
 
 import jakarta.persistence.*;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 
 @Entity
 @Table(
@@ -58,12 +59,12 @@ public class DispatchOffer {
 
     @PrePersist
     protected void onCreate() {
-        this.createdAt = OffsetDateTime.now();
+        this.createdAt = OffsetDateTime.now(ZoneOffset.UTC);
     }
 
     public void accept() {
         this.status = Status.ACCEPTED;
-        this.acceptedAt = OffsetDateTime.now();
+        this.acceptedAt = OffsetDateTime.now(ZoneOffset.UTC);
     }
 
     public void expire() {

@@ -4,6 +4,7 @@ import com.tomatolive.common.exception.ResourceNotFoundException;
 import com.tomatolive.rider.config.RiderProperties;
 import com.tomatolive.rider.dto.LocationUpdateResponse;
 import com.tomatolive.rider.dto.NearbyRider;
+import com.tomatolive.rider.dto.RiderHeartbeatResponse;
 import com.tomatolive.rider.entity.Rider;
 import com.tomatolive.rider.repository.RiderRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -136,6 +137,45 @@ class RiderServiceTest {
         List<NearbyRider> eligible = riderService.findNearestEligibleRiders(28.6, 77.2, 5.0, 2);
 
         assertEquals(List.of(3L, 4L), eligible.stream().map(NearbyRider::riderId).toList());
+    }
+
+    @Test
+    void heartbeat_refreshesGeoAndTtlWithoutSavingToPostgres() {
+        Rider rider = rider(9L, 21L, 2, 0, true);
+        rider.recordLocation(26.4499, 80.3319, FIXED_NOW.minusSeconds(50));
+        when(riderRepository.findById(9L)).thenReturn(Optional.of(rider));
+
+        RiderHeartbeatResponse response = riderService.heartbeat(9L, 21L, false);
+
+        assertEquals(9L, response.riderId());
+        assertTrue(response.online());
+        assertEquals(FIXED_NOW, response.heartbeatAt());
+        verify(locationStore).saveLocation(9L, 26.4499, 80.3319, FIXED_NOW);
+        verify(riderRepository, never()).save(any());
+    }
+
+    @Test
+    void heartbeat_rejectsWhenNoSavedLocation() {
+        Rider rider = rider(9L, 21L, 2, 0, true);
+        when(riderRepository.findById(9L)).thenReturn(Optional.of(rider));
+
+        assertThrows(IllegalStateException.class, () -> riderService.heartbeat(9L, 21L, false));
+        verifyNoInteractions(locationStore);
+    }
+
+    @Test
+    void heartbeat_forbidsDifferentOrUnlinkedRiderAndAllowsAdmin() {
+        Rider owned = rider(9L, 21L, 2, 0, true);
+        owned.recordLocation(26.4499, 80.3319, FIXED_NOW);
+        when(riderRepository.findById(9L)).thenReturn(Optional.of(owned));
+
+        assertThrows(AccessDeniedException.class, () -> riderService.heartbeat(9L, 99L, false));
+        assertTrue(riderService.heartbeat(9L, 1L, true).online());
+
+        Rider unlinked = rider(10L, null, 2, 0, true);
+        unlinked.recordLocation(26.4505, 80.3325, FIXED_NOW);
+        when(riderRepository.findById(10L)).thenReturn(Optional.of(unlinked));
+        assertThrows(AccessDeniedException.class, () -> riderService.heartbeat(10L, 21L, false));
     }
 
     private Rider rider(Long id, Long userId, int capacity, int activeOrders, boolean available) {

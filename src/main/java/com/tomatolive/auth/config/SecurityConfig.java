@@ -2,6 +2,7 @@ package com.tomatolive.auth.config;
 
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import com.tomatolive.common.response.ErrorResponse;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -95,6 +96,9 @@ public class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        // Allow async SSE completion/timeout dispatches after initial REQUEST authorization
+                        .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
+
                         // Public endpoints (auth, HMAC-signed webhook, env-flagged eval endpoint, API docs)
                         .requestMatchers("/api/auth/register", "/api/auth/login").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/payments/webhook").permitAll()
@@ -107,10 +111,21 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/orders/*/status").hasAnyRole("CUSTOMER", "RESTAURANT", "RIDER", "ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/orders/*/track").hasAnyRole("CUSTOMER", "ADMIN")
 
+                        // Restaurants
+                        .requestMatchers(HttpMethod.PUT, "/api/restaurants/*/location")
+                        .hasAnyRole("RESTAURANT", "ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/restaurants/*/location")
+                        .hasAnyRole("RESTAURANT", "ADMIN")
+
                         // Riders
-                        .requestMatchers(HttpMethod.POST, "/api/riders/*/location").hasAnyRole("RIDER", "ADMIN")
-                        .requestMatchers(HttpMethod.GET, "/api/riders/*/offers").hasAnyRole("RIDER", "ADMIN")
-                        .requestMatchers(HttpMethod.POST, "/api/riders/*/offers/*/accept").hasAnyRole("RIDER", "ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/riders/*/location")
+                        .hasAnyRole("RIDER", "ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/riders/*/heartbeat")
+                        .hasAnyRole("RIDER", "ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/riders/*/offers")
+                        .hasAnyRole("RIDER", "ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/riders/*/offers/*/accept")
+                        .hasAnyRole("RIDER", "ADMIN")
 
                         // Support
                         .requestMatchers(HttpMethod.POST, "/api/support/ask").hasAnyRole("CUSTOMER", "ADMIN")

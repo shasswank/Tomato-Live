@@ -10,6 +10,9 @@ import com.tomatolive.order.repository.OrderRepository;
 import com.tomatolive.rider.dto.RiderOffersResponse;
 import com.tomatolive.rider.entity.Rider;
 import com.tomatolive.rider.repository.RiderRepository;
+import com.tomatolive.tracking.event.OrderTrackingChangedEvent;
+import jakarta.persistence.EntityManager;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,15 +26,21 @@ public class RiderOfferService {
     private final RiderRepository riderRepository;
     private final DispatchOfferRepository dispatchOfferRepository;
     private final OrderRepository orderRepository;
+    private final EntityManager entityManager;
+    private final ApplicationEventPublisher eventPublisher;
 
     public RiderOfferService(
             RiderRepository riderRepository,
             DispatchOfferRepository dispatchOfferRepository,
-            OrderRepository orderRepository
+            OrderRepository orderRepository,
+            EntityManager entityManager,
+            ApplicationEventPublisher eventPublisher
     ) {
         this.riderRepository = riderRepository;
         this.dispatchOfferRepository = dispatchOfferRepository;
         this.orderRepository = orderRepository;
+        this.entityManager = entityManager;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional(readOnly = true)
@@ -109,6 +118,17 @@ public class RiderOfferService {
                         )
                 );
 
+        // Refresh after acquiring the order lock to avoid stale offer state
+        // if expiry or another acceptance committed while this request waited.
+        entityManager.refresh(offer);
+
+        if (!offer.getRiderId().equals(riderId)
+                || !order.getId().equals(offer.getOrderId())) {
+            throw new IllegalStateException(
+                    "Offer state changed concurrently and cannot be accepted"
+            );
+        }
+
         // 5. Verify rider ownership.
         if (!isAdmin && (rider.getUserId() == null
                 || !rider.getUserId().equals(requesterUserId))) {
@@ -166,5 +186,7 @@ public class RiderOfferService {
         orderRepository.save(order);
         riderRepository.save(rider);
         dispatchOfferRepository.save(offer);
+
+        eventPublisher.publishEvent(new OrderTrackingChangedEvent(order.getId()));
     }
 }

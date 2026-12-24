@@ -28,7 +28,7 @@ public class DispatchService {
             LoggerFactory.getLogger(DispatchService.class);
 
     private static final int MAX_CANDIDATES = 200;
-    private static final long OFFER_TIMEOUT_SECONDS = 300;
+    private static final long OFFER_TIMEOUT_SECONDS = 30;
 
     private final OrderRepository orderRepository;
     private final DispatchOfferRepository dispatchOfferRepository;
@@ -84,11 +84,13 @@ public class DispatchService {
                         order.getRestaurantUserId()
                 );
 
+        double searchRadiusKm = riderService.getDefaultSearchRadiusKm();
+
         List<NearbyRider> nearbyRiders =
                 riderService.findNearestEligibleRiders(
                         pickupLocation.getLatitude(),
                         pickupLocation.getLongitude(),
-                        riderService.getDefaultSearchRadiusKm(),
+                        searchRadiusKm,
                         MAX_CANDIDATES
                 );
 
@@ -107,7 +109,16 @@ public class DispatchService {
                 .orElse(null);
 
         if (selectedRider == null) {
-            log.warn("No eligible new rider found for order {}", orderId);
+            log.warn(
+                    "No eligible new rider found for order {} (restaurantUserId={}, pickup=({}, {}), radiusKm={}, eligibleCandidates={}, previouslyOffered={})",
+                    orderId,
+                    order.getRestaurantUserId(),
+                    pickupLocation.getLatitude(),
+                    pickupLocation.getLongitude(),
+                    searchRadiusKm,
+                    nearbyRiders.size(),
+                    previouslyOfferedRiderIds.size()
+            );
             return;
         }
 

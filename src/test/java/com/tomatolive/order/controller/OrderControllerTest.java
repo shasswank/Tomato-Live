@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -306,6 +307,27 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.error").value("Conflict"))
                 .andExpect(jsonPath("$.message")
                         .value("Invalid order status transition: PLACED -> DELIVERED"))
+                .andExpect(jsonPath("$.path").value("/api/orders/1/status"));
+    }
+
+    @Test
+    void updateOrderStatus_returnsConflictOnOptimisticLockFailure() throws Exception {
+        when(orderService.updateOrderStatus(
+                1L,
+                OrderStatus.ACCEPTED,
+                RESTAURANT_ID,
+                Role.RESTAURANT
+        )).thenThrow(new ObjectOptimisticLockingFailureException(Order.class, 1L));
+
+        mockMvc.perform(post("/api/orders/1/status")
+                        .with(jwtWithRole("RESTAURANT"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\": \"ACCEPTED\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.error").value("Conflict"))
+                .andExpect(jsonPath("$.message")
+                        .value("Resource was modified concurrently. Please retry."))
                 .andExpect(jsonPath("$.path").value("/api/orders/1/status"));
     }
 

@@ -2,6 +2,8 @@ package com.tomatolive.rider.service;
 
 import com.tomatolive.rider.config.RiderProperties;
 import com.tomatolive.rider.dto.NearbyRider;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.geo.*;
 import org.springframework.data.redis.connection.RedisGeoCommands;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -15,6 +17,8 @@ import java.util.List;
 
 @Service
 public class RiderLocationStore {
+
+    private static final Logger log = LoggerFactory.getLogger(RiderLocationStore.class);
 
     public static final String GEO_KEY = "riders:geo";
     private static final String HEARTBEAT_PREFIX = "rider:heartbeat:";
@@ -65,6 +69,12 @@ public class RiderLocationStore {
                 redisTemplate.opsForGeo().search(GEO_KEY, reference, radius, args);
 
         if (results == null || results.getContent().isEmpty()) {
+            log.info(
+                    "Redis GEO search returned 0 riders near ({}, {}) within {} km",
+                    lat,
+                    lng,
+                    radiusKm
+            );
             return List.of();
         }
 
@@ -104,7 +114,22 @@ public class RiderLocationStore {
         // Lazily prune expired riders from the GEO sorted set to prevent stale member buildup.
         if (!staleMembers.isEmpty()) {
             redisTemplate.opsForGeo().remove(GEO_KEY, staleMembers.toArray(String[]::new));
+            log.info(
+                    "Pruned {} offline riders from Redis GEO (expired heartbeat): {}",
+                    staleMembers.size(),
+                    staleMembers
+            );
         }
+
+        log.debug(
+                "Redis GEO search near ({}, {}) within {} km: geoMatches={}, online={}, expired={}",
+                lat,
+                lng,
+                radiusKm,
+                content.size(),
+                onlineRiders.size(),
+                staleMembers.size()
+        );
 
         return onlineRiders;
     }

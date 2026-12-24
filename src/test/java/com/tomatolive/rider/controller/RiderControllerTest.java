@@ -3,6 +3,8 @@ package com.tomatolive.rider.controller;
 import com.tomatolive.auth.config.SecurityConfig;
 import com.tomatolive.common.exception.ResourceNotFoundException;
 import com.tomatolive.rider.dto.LocationUpdateResponse;
+import com.tomatolive.rider.dto.RiderHeartbeatResponse;
+import com.tomatolive.rider.dto.RiderOffersResponse;
 import com.tomatolive.rider.service.RiderService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,9 +21,12 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import com.tomatolive.rider.service.RiderOfferService;
 
 import java.time.Instant;
+import java.util.List;
 
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -109,6 +114,55 @@ class RiderControllerTest {
                         .content("{\"lat\": 28.6, \"lng\": 77.2}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403));
+    }
+
+    @Test
+    void heartbeat_requiresAuthAndReturnsHeartbeatResponse() throws Exception {
+        mockMvc.perform(post("/api/riders/9/heartbeat"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/riders/9/heartbeat")
+                        .with(jwtWithRole("21", "CUSTOMER")))
+                .andExpect(status().isForbidden());
+
+        Instant now = Instant.parse("2026-12-24T08:00:00Z");
+        when(riderService.heartbeat(9L, 21L, false))
+                .thenReturn(new RiderHeartbeatResponse(9L, true, now));
+
+        mockMvc.perform(post("/api/riders/9/heartbeat")
+                        .with(jwtWithRole("21", "RIDER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rider_id").value(9))
+                .andExpect(jsonPath("$.online").value(true));
+    }
+
+    @Test
+    void heartbeat_returnsConflictWhenLocationMissing() throws Exception {
+        when(riderService.heartbeat(9L, 21L, false))
+                .thenThrow(new IllegalStateException("Rider location is not available. Update location first."));
+
+        mockMvc.perform(post("/api/riders/9/heartbeat")
+                        .with(jwtWithRole("21", "RIDER")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409));
+    }
+
+    @Test
+    void getOffersAndAcceptOffer_enforceRoleAndReturnContract() throws Exception {
+        when(riderOfferService.getActiveOffers(9L, 21L, false))
+                .thenReturn(new RiderOffersResponse(List.of(new RiderOffersResponse.Offer(101L, 21L))));
+
+        mockMvc.perform(get("/api/riders/9/offers")
+                        .with(jwtWithRole("21", "RIDER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.offers[0].offer_id").value(101))
+                .andExpect(jsonPath("$.offers[0].order_id").value(21));
+
+        mockMvc.perform(post("/api/riders/9/offers/101/accept")
+                        .with(jwtWithRole("21", "RIDER")))
+                .andExpect(status().isOk());
+
+        verify(riderOfferService).acceptOffer(9L, 101L, 21L, false);
     }
 
     private RequestPostProcessor jwtWithRole(String userId, String role) {

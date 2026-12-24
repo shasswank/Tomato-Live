@@ -1,6 +1,7 @@
 
 package com.tomatolive.restaurant.service;
 
+import com.tomatolive.common.exception.ResourceNotFoundException;
 import com.tomatolive.restaurant.entity.RestaurantLocation;
 import com.tomatolive.restaurant.repository.RestaurantLocationRepository;
 import org.springframework.stereotype.Service;
@@ -41,7 +42,7 @@ public class RestaurantLocationService {
     public RestaurantLocation getLocation(Long restaurantUserId) {
 
         return restaurantLocationRepository.findById(restaurantUserId)
-                .orElseThrow(() -> new IllegalArgumentException(
+                .orElseThrow(() -> new ResourceNotFoundException(
                         "Pickup location not found for restaurant: "
                                 + restaurantUserId
                 ));

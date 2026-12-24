@@ -116,6 +116,14 @@ public class PaymentWebhookService {
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Webhook data.amount must be greater than 0");
         }
+        BigDecimal normalizedAmount = amount.stripTrailingZeros();
+        int fractionDigits = Math.max(normalizedAmount.scale(), 0);
+        int integerDigits = normalizedAmount.precision() - normalizedAmount.scale();
+        if (integerDigits > 8 || fractionDigits > 2) {
+            throw new IllegalArgumentException(
+                    "Webhook data.amount must have at most 8 integer digits and 2 decimal places"
+            );
+        }
         return event;
     }
 }
