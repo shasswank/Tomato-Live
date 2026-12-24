@@ -92,5 +92,5 @@ jobs:
       - name: Run PostgreSQL, Redis, RabbitMQ and HTTP/SSE end-to-end tests
         run: >-
           mvn --batch-mode --no-transfer-progress
-          -Dtest=DispatchEndToEndIT,PaymentWebhookEndToEndIT,TrackingEndToEndIT,RiderOfflineExpiryEndToEndIT
+          -Dtest=DispatchEndToEndIT,PaymentWebhookEndToEndIT,TrackingEndToEndIT,RiderOfflineExpiryEndToEndIT,DispatchCapacityReservationEndToEndIT
           test
