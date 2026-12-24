@@ -18,7 +18,7 @@ The full verification command compiles the application, runs the standard Maven 
 mvn clean verify
 ```
 
-**Latest local result reported by the project owner (2026-12-25):** `BUILD SUCCESS` — **148/148 tests passed**, with 0 failures, 0 errors, and 0 skipped.
+**Latest local result reported by the project owner (2026-12-25):** `BUILD SUCCESS` — **148/148 tests passed**, with 0 failures, 0 errors, and 0 skipped (this local run preceded the three additional rider-location cache listener tests).
 
 ### 3. Dispatch End-to-End Test
 Requires PostgreSQL, Redis, RabbitMQ, and local environment values from `.env`.
@@ -63,11 +63,11 @@ On pushes to `integration/github-workflow` and pull requests targeting `main`, G
 3. Runs `mvn clean verify`.
 4. Runs `DispatchEndToEndIT`, `PaymentWebhookEndToEndIT`, and `TrackingEndToEndIT` explicitly.
 
-**Remote verification:** the first GitHub Actions run for commit `07a1701359ae0eb32ffdfe8e858ac862cdea9517` completed successfully, including service initialization, both Maven test steps, and service cleanup. [View run](https://github.com/shasswank/Tomato-Live/actions/runs/51654975418).
+**Latest verified GitHub CI run:** commit `307c57dcb5808858baf74c9994acf0bf7f89b6b4` passed the standard suite (**151 tests, 0 failures/errors/skips**) and all three infrastructure-backed end-to-end suites (**12 tests, 0 failures/errors/skips**). [View CI run](https://github.com/shasswank/Tomato-Live/actions/runs/51658745048).
 
 CI uses disposable service containers and synthetic credentials; it does not use the developer's local `.env` file or local database.
 
-A separate [Tomato-Live Container Build workflow](../.github/workflows/container-build.yml) uses synthetic environment values to validate `compose.production.yaml`, build and start the full application + PostgreSQL + Redis + RabbitMQ stack, poll `GET /api/auth/me` until it returns the expected unauthenticated `401`, register a synthetic customer, log in, call the protected endpoint with the issued JWT, and query PostgreSQL to confirm Flyway migration history exists. On failure it prints service logs, then stops the Compose stack without deleting volumes. This is an ephemeral CI smoke test, not a deployment; it does not use the developer's `.env`.
+A separate [Tomato-Live Container Build workflow](../.github/workflows/container-build.yml) passed on the same commit. It uses synthetic environment values to validate `compose.production.yaml`, build and start the full application + PostgreSQL + Redis + RabbitMQ stack, poll `GET /api/auth/me` until it returns the expected unauthenticated `401`, register a synthetic customer, log in, call the protected endpoint with the issued JWT, and query PostgreSQL to confirm Flyway migration history exists. On failure it prints service logs, then stops the Compose stack without deleting volumes. [View full-stack runtime run](https://github.com/shasswank/Tomato-Live/actions/runs/51658745039). This is an ephemeral CI smoke test, not a deployment; it does not use the developer's `.env`.
 
 ## Local Infrastructure Notes
 - The checked-in `docker-compose.yml` starts Redis and RabbitMQ. PostgreSQL is expected to be available separately; the example local URL uses port `5433`.
