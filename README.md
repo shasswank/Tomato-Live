@@ -1,6 +1,6 @@
 # Tomato-Live
 
-[![Tomato-Live CI](https://github.com/shasswank/Tomato-Live/actions/workflows/ci.yml/badge.svg?branch=integration/github-workflow)](https://github.com/shasswank/Tomato-Live/actions/workflows/ci.yml)
+[![Tomato-Live CI](https://github.com/shasswank/Tomato-Live/actions/workflows/ci.yml/badge.svg?branch=integration/github-workflow)](https://github.com/shasswank/Tomato-Live/actions/workflows/ci.yml) [![Container Build](https://github.com/shasswank/Tomato-Live/actions/workflows/container-build.yml/badge.svg?branch=integration/github-workflow)](https://github.com/shasswank/Tomato-Live/actions/workflows/container-build.yml)
 
 Real-time food ordering and delivery backend built with Java 21, Spring Boot 4.2.1, PostgreSQL 19, Redis 7 (GEO + TTL heartbeats), and RabbitMQ using a modular monolith architecture.
 
@@ -53,7 +53,7 @@ mvn test "-Dtest=PaymentWebhookEndToEndIT"
 mvn test "-Dtest=TrackingEndToEndIT"
 ```
 
-GitHub Actions runs `mvn clean verify` and all three end-to-end suites on pushes to `integration/github-workflow` and pull requests targeting `main`. The workflow provisions PostgreSQL, Redis, and RabbitMQ as disposable CI services.
+GitHub Actions runs two workflows on pushes to `integration/github-workflow` and pull requests targeting `main`: **Tomato-Live CI** provisions PostgreSQL, Redis, and RabbitMQ, then runs `mvn clean verify` and all three end-to-end suites; **Tomato-Live Container Build** validates the full-stack Compose file and builds the application image.
 
 ## Documentation
 - [AGENTS.md](AGENTS.md) — project rules & quick commands
