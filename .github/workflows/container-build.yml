@@ -25,10 +25,10 @@ jobs:
       TOMATO_DB_USERNAME: postgres
       TOMATO_DB_PASSWORD: ci_postgres_password
       TOMATO_JWT_SECRET: github-actions-ci-jwt-secret-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ
-      TOMATO_PAYMENT_WEBHOOK_SECRET: github-actions-ci-payment-webhook-secret
+      TOMATO_PAYMENT_WEBHOOK_SECRET: whsec_aiopen_r2_test
       TOMATO_RABBITMQ_USERNAME: tomato_ci
       TOMATO_RABBITMQ_PASSWORD: tomato_ci_password
-      TOMATO_EVAL_ENABLED: "false"
+      TOMATO_EVAL_ENABLED: "true"
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -92,6 +92,108 @@ jobs:
             /tmp/tomato-me-response.json > /dev/null
 
           echo "Registration (201), login (200), and authenticated /api/auth/me (200) passed."
+
+      - name: Verify OpenAPI documentation and mandatory evaluator API contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          curl --fail --silent --show-error --location http://127.0.0.1:8080/docs -o /tmp/tomato-swagger-ui.html
+          grep -qi 'swagger-ui' /tmp/tomato-swagger-ui.html
+          curl --fail --silent --show-error http://127.0.0.1:8080/v3/api-docs -o /tmp/tomato-openapi.json
+          jq -e '.openapi and (.paths | has("/api/orders") and has("/api/orders/{id}") and has("/api/orders/{id}/status") and has("/api/orders/{id}/track") and has("/api/riders/{id}/location") and has("/api/riders/{id}/offers") and has("/api/riders/{id}/offers/{offerId}/accept") and has("/api/payments/webhook") and has("/api/eval/actors"))' /tmp/tomato-openapi.json > /dev/null
+
+          near_lat=28.6139
+          near_lng=77.2090
+          jq -n --argjson lat "$near_lat" --argjson lng "$near_lng" \
+            '{riders: 1, restaurants: 1, customers: 1, near: {lat: $lat, lng: $lng}, rider_capacity: 2}' \
+            > /tmp/tomato-eval-actors-request.json
+          curl --fail --silent --show-error \
+            -H 'Content-Type: application/json' \
+            --data @/tmp/tomato-eval-actors-request.json \
+            http://127.0.0.1:8080/api/eval/actors \
+            -o /tmp/tomato-eval-actors-response.json
+
+          jq -e '(.riders | length == 1) and (.restaurants | length == 1) and (.customers | length == 1) and (.riders[0].id | type == "number") and (.riders[0].token | type == "string" and length > 0) and (.riders[0].capacity == 2) and (.restaurants[0].id | type == "number") and (.restaurants[0].token | type == "string" and length > 0) and (.customers[0].id | type == "number") and (.customers[0].token | type == "string" and length > 0)' \
+            /tmp/tomato-eval-actors-response.json > /dev/null
+
+          rider_id="$(jq -r '.riders[0].id' /tmp/tomato-eval-actors-response.json)"
+          rider_token="$(jq -r '.riders[0].token' /tmp/tomato-eval-actors-response.json)"
+          restaurant_id="$(jq -r '.restaurants[0].id' /tmp/tomato-eval-actors-response.json)"
+          restaurant_token="$(jq -r '.restaurants[0].token' /tmp/tomato-eval-actors-response.json)"
+          customer_token="$(jq -r '.customers[0].token' /tmp/tomato-eval-actors-response.json)"
+
+          curl --fail --silent --show-error \
+            -H "Authorization: Bearer $rider_token" \
+            "http://127.0.0.1:8080/api/riders/$rider_id/offers" \
+            -o /tmp/tomato-rider-offers.json
+          jq -e '.offers | type == "array"' /tmp/tomato-rider-offers.json > /dev/null
+
+          curl --fail --silent --show-error \
+            -X POST -H 'Content-Type: application/json' \
+            -H "Authorization: Bearer $rider_token" \
+            --data '{"lat":28.6140,"lng":77.2091}' \
+            "http://127.0.0.1:8080/api/riders/$rider_id/location" > /dev/null
+          curl --fail --silent --show-error \
+            -X POST -H "Authorization: Bearer $rider_token" \
+            "http://127.0.0.1:8080/api/riders/$rider_id/heartbeat" > /dev/null
+
+          jq -n --argjson restaurantUserId "$restaurant_id" \
+            '{total: 125.50, restaurantUserId: $restaurantUserId}' \
+            > /tmp/tomato-order-request.json
+          create_status="$(curl --silent --show-error --output /tmp/tomato-order-first.json --write-out '%{http_code}' \
+            -X POST -H 'Content-Type: application/json' \
+            -H "Authorization: Bearer $customer_token" \
+            -H 'Idempotency-Key: ci-order-contract-smoke' \
+            --data @/tmp/tomato-order-request.json \
+            http://127.0.0.1:8080/api/orders)"
+          test "$create_status" = "201"
+          order_id="$(jq -r '.id' /tmp/tomato-order-first.json)"
+          jq -e '.id and .status == "PLACED" and .total == 125.50' /tmp/tomato-order-first.json > /dev/null
+
+          repeat_status="$(curl --silent --show-error --output /tmp/tomato-order-repeat.json --write-out '%{http_code}' \
+            -X POST -H 'Content-Type: application/json' \
+            -H "Authorization: Bearer $customer_token" \
+            -H 'Idempotency-Key: ci-order-contract-smoke' \
+            --data @/tmp/tomato-order-request.json \
+            http://127.0.0.1:8080/api/orders)"
+          test "$repeat_status" = "201"
+          test "$(jq -r '.id' /tmp/tomato-order-repeat.json)" = "$order_id"
+
+          timestamp="$(date +%s)"
+          webhook_body="{\"id\":\"ci-payment-$GITHUB_RUN_ID\",\"type\":\"payment.succeeded\",\"data\":{\"order_id\":$order_id,\"amount\":125.50}}"
+          signature="$(python3 -c 'import hashlib,hmac,sys; print(hmac.new(b"whsec_aiopen_r2_test", (sys.argv[1]+"."+sys.argv[2]).encode(), hashlib.sha256).hexdigest())' "$timestamp" "$webhook_body")"
+          webhook_status="$(curl --silent --show-error --output /tmp/tomato-webhook-response.json --write-out '%{http_code}' \
+            -X POST -H 'Content-Type: application/json' \
+            -H "X-Signature: t=$timestamp,v1=$signature" \
+            --data "$webhook_body" \
+            http://127.0.0.1:8080/api/payments/webhook)"
+          test "$webhook_status" = "200"
+          jq -e '.status == "processed"' /tmp/tomato-webhook-response.json > /dev/null
+
+          duplicate_status="$(curl --silent --show-error --output /tmp/tomato-webhook-duplicate.json --write-out '%{http_code}' \
+            -X POST -H 'Content-Type: application/json' \
+            -H "X-Signature: t=$timestamp,v1=$signature" \
+            --data "$webhook_body" \
+            http://127.0.0.1:8080/api/payments/webhook)"
+          test "$duplicate_status" = "200"
+          jq -e '.status == "duplicate"' /tmp/tomato-webhook-duplicate.json > /dev/null
+
+          accept_status="$(curl --silent --show-error --output /tmp/tomato-order-accepted.json --write-out '%{http_code}' \
+            -X POST -H 'Content-Type: application/json' \
+            -H "Authorization: Bearer $restaurant_token" \
+            --data '{"status":"ACCEPTED"}' \
+            "http://127.0.0.1:8080/api/orders/$order_id/status")"
+          test "$accept_status" = "200"
+          jq -e '.id and .status == "ACCEPTED" and .total == 125.50' /tmp/tomato-order-accepted.json > /dev/null
+
+          get_status="$(curl --silent --show-error --output /tmp/tomato-order-get.json --write-out '%{http_code}' \
+            -H "Authorization: Bearer $customer_token" \
+            "http://127.0.0.1:8080/api/orders/$order_id")"
+          test "$get_status" = "200"
+          jq -e --argjson id "$order_id" '.id == $id and .status == "ACCEPTED" and .total == 125.50' /tmp/tomato-order-get.json > /dev/null
+
+          echo "OpenAPI /docs, evaluator actor creation, rider offers/location/heartbeat, order idempotency, signed payment webhook, and order lifecycle checks passed."
 
       - name: Verify Flyway migrations were applied
         shell: bash
