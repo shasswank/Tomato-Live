@@ -8,6 +8,8 @@ import com.tomatolive.order.repository.OrderRepository;
 import com.tomatolive.restaurant.entity.RestaurantLocation;
 import com.tomatolive.restaurant.service.RestaurantLocationService;
 import com.tomatolive.rider.dto.NearbyRider;
+import com.tomatolive.rider.entity.Rider;
+import com.tomatolive.rider.repository.RiderRepository;
 import com.tomatolive.rider.service.RiderService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,6 +41,9 @@ class DispatchServiceTest {
     private RiderService riderService;
 
     @Mock
+    private RiderRepository riderRepository;
+
+    @Mock
     private RestaurantLocationService restaurantLocationService;
 
     private DispatchService dispatchService;
@@ -49,6 +54,7 @@ class DispatchServiceTest {
                 orderRepository,
                 dispatchOfferRepository,
                 riderService,
+                riderRepository,
                 restaurantLocationService
         );
     }
@@ -68,6 +74,7 @@ class DispatchServiceTest {
                         new NearbyRider(10L, 0.09, 26.4505, 80.3325)
                 ));
         when(dispatchOfferRepository.findByOrderId(21L)).thenReturn(List.of());
+        when(riderRepository.findByIdForUpdate(9L)).thenReturn(Optional.of(availableRider(9L)));
 
         OffsetDateTime before = OffsetDateTime.now(ZoneOffset.UTC);
         dispatchService.createNextOffer(21L);
@@ -104,6 +111,7 @@ class DispatchServiceTest {
         DispatchOffer expiredFor9 = new DispatchOffer(21L, 9L, OffsetDateTime.now(ZoneOffset.UTC).minusSeconds(5));
         expiredFor9.expire();
         when(dispatchOfferRepository.findByOrderId(21L)).thenReturn(List.of(expiredFor9));
+        when(riderRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(availableRider(10L)));
 
         dispatchService.createNextOffer(21L);
 
@@ -171,6 +179,15 @@ class DispatchServiceTest {
 
         verifyNoInteractions(restaurantLocationService, riderService);
         verify(dispatchOfferRepository, never()).saveAndFlush(any());
+    }
+
+    private Rider availableRider(Long riderId) {
+        Rider rider = mock(Rider.class);
+        when(rider.getId()).thenReturn(riderId);
+        when(rider.isAvailable()).thenReturn(true);
+        when(rider.getActiveOrders()).thenReturn(0);
+        when(rider.getCapacity()).thenReturn(2);
+        return rider;
     }
 
     private Order readyUnassignedOrder(Long restaurantUserId) {
