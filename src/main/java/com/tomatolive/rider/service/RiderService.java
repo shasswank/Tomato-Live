@@ -88,7 +88,7 @@ public class RiderService {
         rider.recordLocation(lat, lng, now);
         riderRepository.save(rider);
 
-// Redis GEO/heartbeat and SSE updates happen AFTER transaction commit.
+        // Redis GEO/heartbeat and SSE updates happen AFTER transaction commit.
         eventPublisher.publishEvent(
                 new RiderLocationUpdatedEvent(riderId, lat, lng, now)
         );
