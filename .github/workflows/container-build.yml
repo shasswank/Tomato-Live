@@ -1,0 +1,39 @@
+name: Tomato-Live Container Build
+
+on:
+  push:
+    branches:
+      - integration/github-workflow
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tomato-live-container-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  container:
+    name: Validate Compose and build application image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TOMATO_DB_USERNAME: postgres
+      TOMATO_DB_PASSWORD: ci_postgres_password
+      TOMATO_JWT_SECRET: github-actions-ci-jwt-secret-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ
+      TOMATO_PAYMENT_WEBHOOK_SECRET: github-actions-ci-payment-webhook-secret
+      TOMATO_RABBITMQ_USERNAME: tomato_ci
+      TOMATO_RABBITMQ_PASSWORD: tomato_ci_password
+      TOMATO_EVAL_ENABLED: "false"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Validate production Compose configuration
+        run: docker compose -f compose.production.yaml config --quiet
+
+      - name: Build production application image
+        run: docker build --tag tomato-live:ci .
