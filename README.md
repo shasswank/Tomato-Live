@@ -53,7 +53,7 @@ mvn test "-Dtest=PaymentWebhookEndToEndIT"
 mvn test "-Dtest=TrackingEndToEndIT"
 ```
 
-GitHub Actions runs two workflows on pushes to `integration/github-workflow` and pull requests targeting `main`: **Tomato-Live CI** provisions PostgreSQL, Redis, and RabbitMQ, then runs `mvn clean verify` and all three end-to-end suites; **Tomato-Live Container Build** validates the production Compose file, builds and starts the complete application stack, checks the unauthenticated API response, and verifies that Flyway migrations were applied.
+GitHub Actions runs two workflows on pushes to `integration/github-workflow` and pull requests targeting `main`: **Tomato-Live CI** provisions PostgreSQL, Redis, and RabbitMQ, then runs `mvn clean verify` and all three end-to-end suites; **Tomato-Live Container Build** validates the production Compose file, builds and starts the complete application stack, checks unauthenticated access, exercises registration/login/JWT-protected API access, and verifies that Flyway migrations were applied.
 
 ## Documentation
 - [AGENTS.md](AGENTS.md) — project rules & quick commands
