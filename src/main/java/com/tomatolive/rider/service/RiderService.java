@@ -150,7 +150,11 @@ public class RiderService {
         }
 
         List<Long> candidateIds = candidates.stream().map(NearbyRider::riderId).toList();
-        var ridersById = riderRepository.findAllById(candidateIds).stream()
+        var ridersById = riderRepository.findDispatchEligibleByIds(
+                        candidateIds,
+                        com.tomatolive.dispatch.entity.DispatchOffer.Status.PENDING,
+                        java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC)
+                ).stream()
                 .collect(java.util.stream.Collectors.toMap(Rider::getId, r -> r));
 
         List<NearbyRider> eligible = new java.util.ArrayList<>();
