@@ -65,3 +65,6 @@ When the application is running, open [Swagger UI](http://localhost:8080/docs) t
 - [docs/TESTING.md](docs/TESTING.md) — test categories, prerequisites, and commands
 - [docs/DECISIONS.md](docs/DECISIONS.md) — key engineering decisions and trade-offs
 - [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) — completed, verified, and pending work
+
+## AI Order Support
+- `POST /api/support/ask` retrieves persisted order and tracking facts, classifies the current delay stage, and generates a grounded answer when `TOMATO_OPENAI_API_KEY` is configured.
