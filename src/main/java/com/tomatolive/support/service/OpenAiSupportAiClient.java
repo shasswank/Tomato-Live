@@ -29,10 +29,18 @@ public class OpenAiSupportAiClient implements SupportAiClient {
     private final String model;
 
     public OpenAiSupportAiClient(
-            RestClient.Builder restClientBuilder,
             @Value("${tomato.ai.base-url:https://api.openai.com/v1}") String baseUrl,
             @Value("${tomato.ai.api-key:}") String apiKey,
             @Value("${tomato.ai.model:gpt-4o-mini}") String model
+    ) {
+        this(RestClient.builder(), baseUrl, apiKey, model);
+    }
+
+    OpenAiSupportAiClient(
+            RestClient.Builder restClientBuilder,
+            String baseUrl,
+            String apiKey,
+            String model
     ) {
         String normalizedBaseUrl = baseUrl.endsWith("/") ? baseUrl : baseUrl + "/";
         this.restClient = restClientBuilder.baseUrl(normalizedBaseUrl).build();
