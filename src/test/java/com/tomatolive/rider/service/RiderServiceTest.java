@@ -25,6 +25,8 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -147,13 +149,14 @@ class RiderServiceTest {
         when(locationStore.findNearestOnlineRiders(28.6, 77.2, 5.0, 6))
                 .thenReturn(List.of(c1, c2, c3, c4));
 
-        when(riderRepository.findAllById(List.of(1L, 2L, 3L, 4L)))
-                .thenReturn(List.of(
-                        rider(1L, 10L, 2, 2, true),
-                        rider(2L, 20L, 2, 0, false),
-                        rider(3L, 30L, 2, 1, true),
-                        rider(4L, 40L, 2, 0, true)
-                ));
+        when(riderRepository.findDispatchEligibleByIds(
+                eq(List.of(1L, 2L, 3L, 4L)),
+                eq(com.tomatolive.dispatch.entity.DispatchOffer.Status.PENDING),
+                any()
+        )).thenReturn(List.of(
+                rider(3L, 30L, 2, 1, true),
+                rider(4L, 40L, 2, 0, true)
+        ));
 
         List<NearbyRider> eligible =
                 riderService.findNearestEligibleRiders(28.6, 77.2, 5.0, 2);
