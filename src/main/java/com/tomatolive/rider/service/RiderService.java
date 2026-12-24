@@ -84,14 +84,14 @@ public class RiderService {
         }
 
         Instant now = clock.instant();
-        // Write hot proximity/heartbeat state to Redis GEO + TTL key.
-        locationStore.saveLocation(riderId, lat, lng, now);
-
-        // Persist last-known coordinates in PostgreSQL for durability, tracking fallback, and support queries.
+        // Persist coordinates in PostgreSQL first.
         rider.recordLocation(lat, lng, now);
         riderRepository.save(rider);
 
-        eventPublisher.publishEvent(new RiderLocationUpdatedEvent(riderId, lat, lng, now));
+// Redis GEO/heartbeat and SSE updates happen AFTER transaction commit.
+        eventPublisher.publishEvent(
+                new RiderLocationUpdatedEvent(riderId, lat, lng, now)
+        );
 
         return new LocationUpdateResponse(riderId, lat, lng, true, now);
     }
