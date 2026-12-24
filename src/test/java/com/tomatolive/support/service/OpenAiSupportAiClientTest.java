@@ -9,9 +9,10 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 
-import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
@@ -51,15 +52,10 @@ class OpenAiSupportAiClientTest {
         server.expect(requestTo("https://api.openai.com/v1/chat/completions"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header("Authorization", "Bearer test-api-key"))
-                .andExpect(content().json("""
-                        {
-                          "model": "gpt-4o-mini",
-                          "messages": [
-                            {"role": "system"},
-                            {"role": "user", "content": "Customer question:\\nWhere is my rider?"}
-                          ]
-                        }
-                        """, false))
+                .andExpect(jsonPath("$.model").value("gpt-4o-mini"))
+                .andExpect(jsonPath("$.messages[1].content", containsString("Customer question:\\nWhere is my rider?")))
+                .andExpect(jsonPath("$.messages[1].content", containsString("Order ID: 42")))
+                .andExpect(jsonPath("$.messages[1].content", containsString("Classified delay reason: RIDER_ASSIGNMENT_PENDING")))
                 .andRespond(withSuccess(
                         """
                         {"choices":[{"message":{"content":"Your order is ready and waiting for rider assignment."}}]}
