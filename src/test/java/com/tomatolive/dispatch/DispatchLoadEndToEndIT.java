@@ -3,6 +3,7 @@ package com.tomatolive.dispatch;
 import com.tomatolive.auth.dto.AuthResponse;
 import com.tomatolive.auth.dto.RegisterRequest;
 import com.tomatolive.auth.service.AuthService;
+import com.tomatolive.dispatch.config.RabbitMQConfig;
 import com.tomatolive.order.entity.Order;
 import com.tomatolive.order.entity.OrderStatus;
 import com.tomatolive.order.service.OrderService;
@@ -21,6 +22,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -62,6 +64,7 @@ class DispatchLoadEndToEndIT {
     @Autowired private JdbcTemplate jdbcTemplate;
     @Autowired private StringRedisTemplate redisTemplate;
     @Autowired private NamedParameterJdbcTemplate namedJdbc;
+    @Autowired private RabbitTemplate rabbitTemplate;
 
     private final List<Long> userIds = new CopyOnWriteArrayList<>();
     private final List<Long> riderIds = new CopyOnWriteArrayList<>();
@@ -151,6 +154,7 @@ class DispatchLoadEndToEndIT {
             }
 
             boolean allOrdersReady = false;
+            int quietQueuePolls = 0;
             while (System.nanoTime() < deadline) {
                 List<OfferRow> pendingOffers = jdbcTemplate.query(
                         "SELECT id, order_id, rider_id FROM dispatch_offers " +
@@ -194,7 +198,30 @@ class DispatchLoadEndToEndIT {
 
                 allOrdersReady = creationTasks.stream().allMatch(Future::isDone);
                 if (allOrdersReady && acceptedCount.get() >= MAX_ASSIGNMENTS) {
-                    break;
+                    Integer publishedEvents = namedJdbc.queryForObject(
+                            "SELECT COUNT(*) FROM outbox_events " +
+                                    "WHERE aggregate_type = 'ORDER' AND status = 'PUBLISHED' " +
+                                    "AND aggregate_id IN (:orderIds)",
+                            new MapSqlParameterSource().addValue("orderIds", List.copyOf(orderIds)),
+                            Integer.class
+                    );
+                    Integer queueDepth = rabbitTemplate.execute(
+                            channel -> channel.queueDeclarePassive(RabbitMQConfig.DISPATCH_QUEUE).getMessageCount()
+                    );
+                    if (publishedEvents != null && publishedEvents == ORDER_COUNT
+                            && queueDepth != null && queueDepth == 0) {
+                        quietQueuePolls++;
+                    } else {
+                        quietQueuePolls = 0;
+                    }
+                    // Queue depth excludes a message currently being handled. Require a
+                    // stable empty queue before cleanup so no consumer is left processing
+                    // an order whose test data is about to be deleted.
+                    if (quietQueuePolls >= 20) {
+                        break;
+                    }
+                } else {
+                    quietQueuePolls = 0;
                 }
                 Thread.sleep(100);
             }
@@ -203,6 +230,8 @@ class DispatchLoadEndToEndIT {
                 task.get(1, TimeUnit.SECONDS);
             }
             assertTrue(allOrdersReady, "All 300 orders must reach READY within the two-minute load window");
+            assertTrue(quietQueuePolls >= 20,
+                    "All 300 outbox events must publish and the RabbitMQ dispatch queue must drain before cleanup");
 
             for (Future<?> task : List.copyOf(acceptTasks)) {
                 task.get(10, TimeUnit.SECONDS);
