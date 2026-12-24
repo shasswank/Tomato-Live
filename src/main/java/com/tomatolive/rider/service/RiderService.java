@@ -150,55 +150,29 @@ public class RiderService {
         }
 
         List<Long> candidateIds = candidates.stream().map(NearbyRider::riderId).toList();
-        var ridersById = riderRepository.findDispatchEligibleByIds(
+        // Return scalar IDs rather than managed Rider entities. DispatchService
+        // subsequently acquires a pessimistic row lock and must see the latest
+        // version even when other orders are concurrently reserving capacity.
+        java.util.Set<Long> eligibleIds = new java.util.HashSet<>(
+                riderRepository.findDispatchEligibleIdsByIds(
                         candidateIds,
                         com.tomatolive.dispatch.entity.DispatchOffer.Status.PENDING,
                         java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC)
-                ).stream()
-                .collect(java.util.stream.Collectors.toMap(Rider::getId, r -> r));
+                )
+        );
 
-        List<NearbyRider> eligible = new java.util.ArrayList<>();
-        int missingCount = 0;
-        int unavailableCount = 0;
-        int atCapacityCount = 0;
-
-        for (NearbyRider candidate : candidates) {
-            Rider rider = ridersById.get(candidate.riderId());
-            if (rider == null) {
-                missingCount++;
-                log.debug("Rejected candidate rider {}: not found in database", candidate.riderId());
-                continue;
-            }
-            if (!rider.isAvailable()) {
-                unavailableCount++;
-                log.debug("Rejected candidate rider {}: marked unavailable", candidate.riderId());
-                continue;
-            }
-            if (!rider.hasCapacity()) {
-                atCapacityCount++;
-                log.debug(
-                        "Rejected candidate rider {}: at capacity ({}/{})",
-                        candidate.riderId(),
-                        rider.getActiveOrders(),
-                        rider.getCapacity()
-                );
-                continue;
-            }
-            if (eligible.size() < limit) {
-                eligible.add(candidate);
-            }
-        }
+        List<NearbyRider> eligible = candidates.stream()
+                .filter(candidate -> eligibleIds.contains(candidate.riderId()))
+                .limit(limit)
+                .toList();
 
         if (eligible.isEmpty()) {
             log.info(
-                    "No eligible riders near ({}, {}) within {} km after DB filtering: onlineCandidates={}, missingInDb={}, unavailable={}, atCapacity={}",
+                    "No eligible riders near ({}, {}) within {} km after DB filtering: onlineCandidates={}, eligibleCandidates=0",
                     lat,
                     lng,
                     radiusKm,
-                    candidates.size(),
-                    missingCount,
-                    unavailableCount,
-                    atCapacityCount
+                    candidates.size()
             );
         }
 
