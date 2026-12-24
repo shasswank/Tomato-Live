@@ -1,6 +1,7 @@
 package com.tomatolive.common.exception;
 
 import com.tomatolive.common.response.ErrorResponse;
+import com.tomatolive.support.exception.AiProviderUnavailableException;
 import jakarta.persistence.OptimisticLockException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -25,6 +26,14 @@ import java.util.Map;
 public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    @ExceptionHandler(AiProviderUnavailableException.class)
+    public ResponseEntity<ErrorResponse> handleAiProviderUnavailable(
+            AiProviderUnavailableException ex,
+            HttpServletRequest request
+    ) {
+        return buildResponse(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage(), request);
+    }
 
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ErrorResponse> handleNotFound(
