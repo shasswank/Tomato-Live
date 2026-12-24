@@ -34,7 +34,8 @@ public class OpenAiSupportAiClient implements SupportAiClient {
             @Value("${tomato.ai.api-key:}") String apiKey,
             @Value("${tomato.ai.model:gpt-4o-mini}") String model
     ) {
-        this.restClient = restClientBuilder.baseUrl(baseUrl).build();
+        String normalizedBaseUrl = baseUrl.endsWith("/") ? baseUrl : baseUrl + "/";
+        this.restClient = restClientBuilder.baseUrl(normalizedBaseUrl).build();
         this.apiKey = apiKey;
         this.model = model;
     }
@@ -94,7 +95,7 @@ public class OpenAiSupportAiClient implements SupportAiClient {
 
         try {
             ChatCompletionResponse response = restClient.post()
-                    .uri("/chat/completions")
+                    .uri("chat/completions")
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(requestBody)
