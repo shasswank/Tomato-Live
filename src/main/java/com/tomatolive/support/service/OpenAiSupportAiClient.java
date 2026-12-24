@@ -73,7 +73,6 @@ public class OpenAiSupportAiClient implements SupportAiClient {
                 Order total: %s
                 Created at: %s
                 Last updated at: %s
-                Assigned rider ID: %s
                 Rider latitude: %s
                 Rider longitude: %s
                 Rider online: %s
