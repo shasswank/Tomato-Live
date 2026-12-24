@@ -21,7 +21,7 @@ public interface RiderRepository extends JpaRepository<Rider, Long> {
     Optional<Rider> findByIdForUpdate(@Param("riderId") Long riderId);
 
     @Query("""
-            SELECT r
+            SELECT r.id
             FROM Rider r
             WHERE r.id IN :riderIds
               AND r.available = true
@@ -35,7 +35,7 @@ public interface RiderRepository extends JpaRepository<Rider, Long> {
                     )
               ) < r.capacity
             """)
-    List<Rider> findDispatchEligibleByIds(
+    List<Long> findDispatchEligibleIdsByIds(
             @Param("riderIds") List<Long> riderIds,
             @Param("pendingStatus") DispatchOffer.Status pendingStatus,
             @Param("now") OffsetDateTime now
