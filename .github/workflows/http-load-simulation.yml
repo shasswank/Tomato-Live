@@ -1,0 +1,132 @@
+name: Tomato-Live HTTP-Level Stress Test
+
+on:
+  push:
+    branches: [integration/github-workflow]
+    paths:
+      - ".github/workflows/http-load-simulation.yml"
+      - ".github/scripts/http-load-simulation.py"
+      - "compose.production.yaml"
+      - "Dockerfile"
+      - "src/**"
+  workflow_dispatch:
+    inputs:
+      riders:
+        description: "Synthetic riders (1-100)"
+        required: true
+        default: "100"
+        type: number
+      restaurants:
+        description: "Synthetic restaurants (1-20)"
+        required: true
+        default: "10"
+        type: number
+      customers:
+        description: "Synthetic customers (1-100)"
+        required: true
+        default: "50"
+        type: number
+      orders:
+        description: "Orders (1-500; maximum 10 per customer)"
+        required: true
+        default: "300"
+        type: number
+      rider_capacity:
+        description: "Capacity per rider (1-5)"
+        required: true
+        default: "2"
+        type: number
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tomato-live-http-load-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  http-stress:
+    name: Real HTTP API dispatch load (isolated stack)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      COMPOSE_PROJECT_NAME: tomato-http-load-${{ github.run_id }}
+      POSTGRES_DB: tomato_live
+      TOMATO_DB_USERNAME: postgres
+      TOMATO_DB_PASSWORD: ci_postgres_password
+      TOMATO_JWT_SECRET: github-actions-http-load-jwt-secret-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ
+      TOMATO_PAYMENT_WEBHOOK_SECRET: whsec_aiopen_r2_test
+      TOMATO_RABBITMQ_USERNAME: tomato_ci
+      TOMATO_RABBITMQ_PASSWORD: tomato_ci_password
+      TOMATO_EVAL_ENABLED: "true"
+      HTTP_LOAD_RIDERS: ${{ inputs.riders || 100 }}
+      HTTP_LOAD_RESTAURANTS: ${{ inputs.restaurants || 10 }}
+      HTTP_LOAD_CUSTOMERS: ${{ inputs.customers || 50 }}
+      HTTP_LOAD_ORDERS: ${{ inputs.orders || 300 }}
+      HTTP_LOAD_RIDER_CAPACITY: ${{ inputs.rider_capacity || 2 }}
+      HTTP_LOAD_WORKERS: "20"
+
+    steps:
+      - name: Check out feature branch
+        uses: actions/checkout@v7
+        with:
+          ref: integration/github-workflow
+
+      - name: Validate load profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_range() {
+            local name="$1" value="$2" minimum="$3" maximum="$4"
+            [[ "$value" =~ ^[1-9][0-9]*$ ]] || { echo "$name must be a positive integer"; exit 2; }
+            (( value >= minimum && value <= maximum )) || { echo "$name must be between $minimum and $maximum"; exit 2; }
+          }
+          check_range HTTP_LOAD_RIDERS "$HTTP_LOAD_RIDERS" 1 100
+          check_range HTTP_LOAD_RESTAURANTS "$HTTP_LOAD_RESTAURANTS" 1 20
+          check_range HTTP_LOAD_CUSTOMERS "$HTTP_LOAD_CUSTOMERS" 1 100
+          check_range HTTP_LOAD_ORDERS "$HTTP_LOAD_ORDERS" 1 500
+          check_range HTTP_LOAD_RIDER_CAPACITY "$HTTP_LOAD_RIDER_CAPACITY" 1 5
+          (( HTTP_LOAD_ORDERS <= HTTP_LOAD_CUSTOMERS * 10 )) || {
+            echo "Orders cannot exceed 10 per customer"; exit 2;
+          }
+
+      - name: Validate production Compose configuration
+        run: docker compose -p "$COMPOSE_PROJECT_NAME" -f compose.production.yaml config --quiet
+
+      - name: Build and start isolated application stack
+        run: docker compose -p "$COMPOSE_PROJECT_NAME" -f compose.production.yaml up --build -d --wait --wait-timeout 240
+
+      - name: Wait for application readiness
+        shell: bash
+        run: |
+          set -euo pipefail
+          ready=0
+          for attempt in $(seq 1 120); do
+            status="$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8080/api/auth/me || true)"
+            if [ "$status" = "401" ]; then ready=1; break; fi
+            sleep 2
+          done
+          if [ "$ready" != "1" ]; then
+            echo "Application did not become ready."
+            docker compose -p "$COMPOSE_PROJECT_NAME" -f compose.production.yaml logs --no-color app postgres redis rabbitmq
+            exit 1
+          fi
+
+      - name: Run 300-order / 100-rider public HTTP stress scenario
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 --version
+          python3 .github/scripts/http-load-simulation.py | tee /tmp/tomato-http-load.log
+
+      - name: Capture service diagnostics on failure
+        if: failure()
+        run: docker compose -p "$COMPOSE_PROJECT_NAME" -f compose.production.yaml logs --no-color app postgres redis rabbitmq
+
+      - name: Show isolated stack status
+        if: always()
+        run: docker compose -p "$COMPOSE_PROJECT_NAME" -f compose.production.yaml ps --all
+
+      - name: Destroy only this run's isolated environment
+        if: always()
+        run: docker compose -p "$COMPOSE_PROJECT_NAME" -f compose.production.yaml down --remove-orphans
