@@ -1,4 +1,5 @@
 name: Tomato-Live Container Build
+# Evaluator lifecycle is maintained in a dedicated script.
 
 on:
   pull_request:
