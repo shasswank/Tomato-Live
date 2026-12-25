@@ -32,15 +32,29 @@ if [[ "$code" != "201" ]]; then
   exit 1
 fi
 
-# Mark every synthetic rider online and refresh its heartbeat.
+# Place riders online and restaurants at nearby but distinct coordinates.
+# Dispatch needs restaurant coordinates as the origin of the proximity search.
 for ((i=0; i<RIDERS; i++)); do
   rider_id="$(jq -r ".riders[$i].id" "$WORK_DIR/actors.json")"
   rider_token="$(jq -r ".riders[$i].token" "$WORK_DIR/actors.json")"
+  rider_lat="$(awk -v base="$LAT" -v i="$i" 'BEGIN { printf "%.6f", base + i * 0.0003 }')"
+  rider_lng="$(awk -v base="$LNG" -v i="$i" 'BEGIN { printf "%.6f", base + i * 0.0003 }')"
   curl --fail --silent --show-error -X POST \
     -H "Authorization: Bearer $rider_token" -H 'Content-Type: application/json' \
-    --data "{\"lat\":$LAT,\"lng\":$LNG}" "$BASE_URL/api/riders/$rider_id/location" >/dev/null
+    --data "{\\"lat\\":$rider_lat,\\"lng\\":$rider_lng}" "$BASE_URL/api/riders/$rider_id/location" >/dev/null
   curl --fail --silent --show-error -X POST \
     -H "Authorization: Bearer $rider_token" "$BASE_URL/api/riders/$rider_id/heartbeat" >/dev/null
+done
+
+for ((i=0; i<RESTAURANTS; i++)); do
+  restaurant_id="$(jq -r ".restaurants[$i].id" "$WORK_DIR/actors.json")"
+  restaurant_token="$(jq -r ".restaurants[$i].token" "$WORK_DIR/actors.json")"
+  restaurant_lat="$(awk -v base="$LAT" -v i="$i" 'BEGIN { printf "%.6f", base + i * 0.0002 }')"
+  restaurant_lng="$(awk -v base="$LNG" -v i="$i" 'BEGIN { printf "%.6f", base + i * 0.0002 }')"
+  curl --fail --silent --show-error -X PUT \
+    -H "Authorization: Bearer $restaurant_token" -H 'Content-Type: application/json' \
+    --data "{\\"lat\\":$restaurant_lat,\\"lng\\":$restaurant_lng}" \
+    "$BASE_URL/api/restaurants/$restaurant_id/location" >/dev/null
 done
 
 create_and_pay_order() {
