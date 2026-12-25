@@ -138,3 +138,5 @@ jobs:
       - name: Destroy isolated test environment
         if: always()
         run: docker compose -f compose.production.yaml down --remove-orphans
+
+# Multi-actor test harness: temporary Compose stack, real actor APIs, and automatic teardown.
