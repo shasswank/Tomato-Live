@@ -41,7 +41,7 @@ for ((i=0; i<RIDERS; i++)); do
   rider_lng="$(awk -v base="$LNG" -v i="$i" 'BEGIN { printf "%.6f", base + i * 0.0003 }')"
   curl --fail --silent --show-error -X POST \
     -H "Authorization: Bearer $rider_token" -H 'Content-Type: application/json' \
-    --data "{\\"lat\\":$rider_lat,\\"lng\\":$rider_lng}" "$BASE_URL/api/riders/$rider_id/location" >/dev/null
+    --data "$(jq -cn --argjson lat "$rider_lat" --argjson lng "$rider_lng" '{lat:$lat,lng:$lng}')" "$BASE_URL/api/riders/$rider_id/location" >/dev/null
   curl --fail --silent --show-error -X POST \
     -H "Authorization: Bearer $rider_token" "$BASE_URL/api/riders/$rider_id/heartbeat" >/dev/null
 done
@@ -53,7 +53,7 @@ for ((i=0; i<RESTAURANTS; i++)); do
   restaurant_lng="$(awk -v base="$LNG" -v i="$i" 'BEGIN { printf "%.6f", base + i * 0.0002 }')"
   curl --fail --silent --show-error -X PUT \
     -H "Authorization: Bearer $restaurant_token" -H 'Content-Type: application/json' \
-    --data "{\\"lat\\":$restaurant_lat,\\"lng\\":$restaurant_lng}" \
+    --data "$(jq -cn --argjson lat "$restaurant_lat" --argjson lng "$restaurant_lng" '{lat:$lat,lng:$lng}')" \
     "$BASE_URL/api/restaurants/$restaurant_id/location" >/dev/null
 done
 
