@@ -1,0 +1,93 @@
+name: Tomato-Live CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tomato-live-ci-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Build, unit tests and infrastructure integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_DB: tomato_live
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_postgres_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d tomato_live"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+      rabbitmq:
+        image: rabbitmq:3-management-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: tomato_ci
+          RABBITMQ_DEFAULT_PASS: tomato_ci_password
+        ports:
+          - 5672:5672
+          - 15672:15672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 12
+
+    env:
+      TOMATO_DB_URL: jdbc:postgresql://localhost:5432/tomato_live
+      TOMATO_DB_USERNAME: postgres
+      TOMATO_DB_PASSWORD: ci_postgres_password
+      TOMATO_JWT_SECRET: github-actions-ci-jwt-secret-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ
+      TOMATO_PAYMENT_WEBHOOK_SECRET: github-actions-ci-payment-webhook-secret
+      TOMATO_REDIS_HOST: localhost
+      TOMATO_REDIS_PORT: 6379
+      TOMATO_RABBITMQ_HOST: localhost
+      TOMATO_RABBITMQ_PORT: 5672
+      TOMATO_RABBITMQ_USERNAME: tomato_ci
+      TOMATO_RABBITMQ_PASSWORD: tomato_ci_password
+      TOMATO_EVAL_ENABLED: "false"
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Verify build and standard test suite
+        run: mvn --batch-mode --no-transfer-progress clean verify
+
+      - name: Run PostgreSQL, Redis, RabbitMQ and HTTP/SSE end-to-end tests
+        run: >-
+          mvn --batch-mode --no-transfer-progress
+          -Dtest=DispatchEndToEndIT,PaymentWebhookEndToEndIT,TrackingEndToEndIT,RiderOfflineExpiryEndToEndIT,DispatchCapacityReservationEndToEndIT,DispatchLoadEndToEndIT
+          test

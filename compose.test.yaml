@@ -1,0 +1,10 @@
+# Local-only override for an isolated synthetic-data test environment.
+# Start with: docker compose -p tomato-live-test -f compose.production.yaml -f compose.test.yaml up --build -d --wait
+# This uses separate Compose containers/volumes and publishes the app on port 18080.
+services:
+  app:
+    ports:
+      - "18080:8080"
+    environment:
+      TOMATO_EVAL_ENABLED: "true"
+      TOMATO_PAYMENT_WEBHOOK_SECRET: "whsec_aiopen_r2_test"

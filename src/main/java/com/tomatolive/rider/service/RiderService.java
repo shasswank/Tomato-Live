@@ -84,14 +84,14 @@ public class RiderService {
         }
 
         Instant now = clock.instant();
-        // Write hot proximity/heartbeat state to Redis GEO + TTL key.
-        locationStore.saveLocation(riderId, lat, lng, now);
-
-        // Persist last-known coordinates in PostgreSQL for durability, tracking fallback, and support queries.
+        // Persist coordinates in PostgreSQL first.
         rider.recordLocation(lat, lng, now);
         riderRepository.save(rider);
 
-        eventPublisher.publishEvent(new RiderLocationUpdatedEvent(riderId, lat, lng, now));
+        // Redis GEO/heartbeat and SSE updates happen AFTER transaction commit.
+        eventPublisher.publishEvent(
+                new RiderLocationUpdatedEvent(riderId, lat, lng, now)
+        );
 
         return new LocationUpdateResponse(riderId, lat, lng, true, now);
     }
@@ -150,51 +150,29 @@ public class RiderService {
         }
 
         List<Long> candidateIds = candidates.stream().map(NearbyRider::riderId).toList();
-        var ridersById = riderRepository.findAllById(candidateIds).stream()
-                .collect(java.util.stream.Collectors.toMap(Rider::getId, r -> r));
+        // Return scalar IDs rather than managed Rider entities. DispatchService
+        // subsequently acquires a pessimistic row lock and must see the latest
+        // version even when other orders are concurrently reserving capacity.
+        java.util.Set<Long> eligibleIds = new java.util.HashSet<>(
+                riderRepository.findDispatchEligibleIdsByIds(
+                        candidateIds,
+                        com.tomatolive.dispatch.entity.DispatchOffer.Status.PENDING,
+                        java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC)
+                )
+        );
 
-        List<NearbyRider> eligible = new java.util.ArrayList<>();
-        int missingCount = 0;
-        int unavailableCount = 0;
-        int atCapacityCount = 0;
-
-        for (NearbyRider candidate : candidates) {
-            Rider rider = ridersById.get(candidate.riderId());
-            if (rider == null) {
-                missingCount++;
-                log.debug("Rejected candidate rider {}: not found in database", candidate.riderId());
-                continue;
-            }
-            if (!rider.isAvailable()) {
-                unavailableCount++;
-                log.debug("Rejected candidate rider {}: marked unavailable", candidate.riderId());
-                continue;
-            }
-            if (!rider.hasCapacity()) {
-                atCapacityCount++;
-                log.debug(
-                        "Rejected candidate rider {}: at capacity ({}/{})",
-                        candidate.riderId(),
-                        rider.getActiveOrders(),
-                        rider.getCapacity()
-                );
-                continue;
-            }
-            if (eligible.size() < limit) {
-                eligible.add(candidate);
-            }
-        }
+        List<NearbyRider> eligible = candidates.stream()
+                .filter(candidate -> eligibleIds.contains(candidate.riderId()))
+                .limit(limit)
+                .toList();
 
         if (eligible.isEmpty()) {
             log.info(
-                    "No eligible riders near ({}, {}) within {} km after DB filtering: onlineCandidates={}, missingInDb={}, unavailable={}, atCapacity={}",
+                    "No eligible riders near ({}, {}) within {} km after DB filtering: onlineCandidates={}, eligibleCandidates=0",
                     lat,
                     lng,
                     radiusKm,
-                    candidates.size(),
-                    missingCount,
-                    unavailableCount,
-                    atCapacityCount
+                    candidates.size()
             );
         }
 

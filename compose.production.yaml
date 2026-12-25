@@ -1,0 +1,80 @@
+name: tomato-live-fullstack
+
+services:
+  postgres:
+    image: postgres:19
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-tomato_live}
+      POSTGRES_USER: ${TOMATO_DB_USERNAME:?Set TOMATO_DB_USERNAME in .env}
+      POSTGRES_PASSWORD: ${TOMATO_DB_PASSWORD:?Set TOMATO_DB_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${TOMATO_RABBITMQ_USERNAME:?Set TOMATO_RABBITMQ_USERNAME in .env}
+      RABBITMQ_DEFAULT_PASS: ${TOMATO_RABBITMQ_PASSWORD:?Set TOMATO_RABBITMQ_PASSWORD in .env}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: tomato-live:local
+    environment:
+      TOMATO_DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-tomato_live}
+      TOMATO_DB_USERNAME: ${TOMATO_DB_USERNAME:?Set TOMATO_DB_USERNAME in .env}
+      TOMATO_DB_PASSWORD: ${TOMATO_DB_PASSWORD:?Set TOMATO_DB_PASSWORD in .env}
+      TOMATO_JWT_SECRET: ${TOMATO_JWT_SECRET:?Set TOMATO_JWT_SECRET in .env}
+      TOMATO_PAYMENT_WEBHOOK_SECRET: ${TOMATO_PAYMENT_WEBHOOK_SECRET:?Set TOMATO_PAYMENT_WEBHOOK_SECRET in .env}
+      TOMATO_REDIS_HOST: redis
+      TOMATO_REDIS_PORT: "6379"
+      TOMATO_RABBITMQ_HOST: rabbitmq
+      TOMATO_RABBITMQ_PORT: "5672"
+      TOMATO_RABBITMQ_USERNAME: ${TOMATO_RABBITMQ_USERNAME:?Set TOMATO_RABBITMQ_USERNAME in .env}
+      TOMATO_RABBITMQ_PASSWORD: ${TOMATO_RABBITMQ_PASSWORD:?Set TOMATO_RABBITMQ_PASSWORD in .env}
+      TOMATO_EVAL_ENABLED: ${TOMATO_EVAL_ENABLED:-false}
+      TOMATO_OPENAI_API_KEY: ${TOMATO_OPENAI_API_KEY:-}
+      TOMATO_OPENAI_MODEL: ${TOMATO_OPENAI_MODEL:-gpt-4o-mini}
+      TOMATO_OPENAI_BASE_URL: ${TOMATO_OPENAI_BASE_URL:-https://api.openai.com/v1}
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
+  rabbitmq_data:
