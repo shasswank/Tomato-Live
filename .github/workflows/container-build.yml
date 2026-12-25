@@ -201,6 +201,9 @@ jobs:
 
           echo "OpenAPI /docs, evaluator actors, rider APIs, order idempotency, signed payment webhook, order lifecycle, and grounded support endpoint checks passed."
 
+      - name: Run two-customer two-restaurant two-rider evaluator lifecycle
+        run: bash .github/scripts/evaluator-lifecycle.sh
+
       - name: Verify Flyway migrations were applied
         shell: bash
         run: |
