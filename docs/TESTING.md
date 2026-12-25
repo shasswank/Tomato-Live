@@ -35,6 +35,48 @@ Coverage:
 
 **Latest load result:** 300 orders processed in **5.190 seconds**; 200 assigned (the maximum possible with 100 riders × capacity 2); 57.80 orders/second. The test asserts all 300 reach READY, all 200 available capacity slots are assigned, and no rider exceeds capacity.
 
+### 8. Isolated Multi-Actor Local Simulation
+
+This is the reusable, Docker-isolated scenario for exercising the API with multiple synthetic customers, restaurants, and riders. It uses a separate Compose project name, separate PostgreSQL/Redis/RabbitMQ volumes, and host port **18080**. It does not reuse or delete the data volumes of the normal `tomato-live-fullstack` stack.
+
+Prerequisites: Docker Desktop, Bash (Git Bash or WSL on Windows), `curl`, `jq`, and Python 3. The normal local `.env` must already contain the required Compose credentials. **Do not overwrite or share your `.env`.** The test override enables evaluator actor creation only inside this isolated app.
+
+Start the isolated stack from the repository root:
+
+```bash
+docker compose -p tomato-live-test -f compose.production.yaml -f compose.test.yaml up --build -d --wait
+```
+
+Run the default scenario (4 riders, 3 restaurants, 8 customers, 12 orders; capacity 2 per rider):
+
+```bash
+BASE_URL=http://127.0.0.1:18080 bash .github/scripts/multi-actor-simulation.sh
+```
+
+Change the actor/order counts without editing the script:
+
+```bash
+SIM_RIDERS=6 SIM_RESTAURANTS=4 SIM_CUSTOMERS=12 SIM_ORDERS=24 SIM_RIDER_CAPACITY=2 BASE_URL=http://127.0.0.1:18080 bash .github/scripts/multi-actor-simulation.sh
+```
+
+The simulator creates synthetic accounts, marks riders online, creates and pays orders using signed test webhooks, advances restaurant states, waits for dispatch offers, accepts offers as riders, and verifies delivery as the owning customers. It prints each delivered order and retains synthetic records in the isolated test database for inspection. The production 30-second dispatch-offer TTL is not shortened or modified.
+
+Open Swagger at [http://localhost:18080/docs](http://localhost:18080/docs). Inspect logs with:
+
+```bash
+docker compose -p tomato-live-test -f compose.production.yaml -f compose.test.yaml logs -f app
+```
+
+Stop only the isolated test containers (persistent test volumes are retained):
+
+```bash
+docker compose -p tomato-live-test -f compose.production.yaml -f compose.test.yaml down
+```
+
+Only use `down -v` if you intentionally want to delete the isolated synthetic test database, Redis, and RabbitMQ volumes. Never run cleanup commands against the normal project to clear test data.
+
+GitHub's full-stack container workflow also runs this simulation with 4 riders, 3 restaurants, 8 customers, and 12 complete orders before the live Groq support smoke test.
+
 ### 4. Rider Offline Expiry End-to-End Test
 
 ```bash
