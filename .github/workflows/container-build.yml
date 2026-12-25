@@ -27,6 +27,9 @@ jobs:
       TOMATO_RABBITMQ_USERNAME: tomato_ci
       TOMATO_RABBITMQ_PASSWORD: tomato_ci_password
       TOMATO_EVAL_ENABLED: "true"
+      TOMATO_OPENAI_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      TOMATO_OPENAI_MODEL: openai/gpt-oss-20b
+      TOMATO_OPENAI_BASE_URL: https://api.groq.com/openai/v1
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -191,18 +194,16 @@ jobs:
           test "$get_status" = "200"
           jq -e --argjson id "$order_id" '.id == $id and .status == "ACCEPTED" and .total == 125.50' /tmp/tomato-order-get.json > /dev/null
 
-          support_status="$(curl --silent --show-error --output /tmp/tomato-support-response.json --write-out '%{http_code}' \
-            -X POST -H 'Content-Type: application/json' \
-            -H "Authorization: Bearer $customer_token" \
-            --data "{\"orderId\":$order_id,\"question\":\"Why is my order waiting?\"}" \
-            http://127.0.0.1:8080/api/support/ask)"
-          test "$support_status" = "503"
-          jq -e '.status == 503 and (.message | contains("TOMATO_OPENAI_API_KEY"))' /tmp/tomato-support-response.json > /dev/null
+          echo "M7 live-provider behavior is verified in the dedicated provider integration step."
 
           echo "OpenAPI /docs, evaluator actors, rider APIs, order idempotency, signed payment webhook, order lifecycle, and grounded support endpoint checks passed."
 
       - name: Run two-customer two-restaurant two-rider evaluator lifecycle
         run: bash .github/scripts/evaluator-lifecycle.sh
+
+      - name: Verify M7 live AI support against Groq
+        shell: bash
+        run: bash .github/scripts/m7-ai-provider-smoke.sh
 
       - name: Verify Flyway migrations were applied
         shell: bash
