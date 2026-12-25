@@ -55,6 +55,10 @@ mvn test "-Dtest=TrackingEndToEndIT"
 
 GitHub Actions runs two workflows on pushes to `integration/github-workflow` and pull requests targeting `main`: **Tomato-Live CI** provisions PostgreSQL, Redis, and RabbitMQ, then runs `mvn clean verify` and all three end-to-end suites; **Tomato-Live Container Build** validates the production Compose file, builds and starts the complete application stack, checks unauthenticated access, exercises registration/login/JWT-protected API access, and verifies that Flyway migrations were applied.
 
+### Isolated Multi-Actor Test Environment
+
+For a separate local stack with synthetic users and data, see [the multi-actor testing guide](docs/TESTING.md#8-isolated-multi-actor-local-simulation). It runs on port 18080 with separate Compose volumes and does not alter the normal local stack or your `.env`.
+
 ## Interactive API Documentation
 When the application is running, open [Swagger UI](http://localhost:8080/docs) to explore and execute the API. The generated OpenAPI JSON is available at `http://localhost:8080/v3/api-docs`.
 
