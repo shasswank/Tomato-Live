@@ -61,9 +61,13 @@ finish_delivery() {
     sleep 1
   done
   test -n "$offer"
-  code=$(curl -sS -o "/tmp/$label-accept.json" -w '%{http_code}' -X POST -H "Authorization: Bearer $token" "$BASE/api/riders/$rider/offers/$offer/accept")
+  code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $token" "$BASE/api/riders/$rider/offers/$offer/accept")
   test "$code" = 200
-  jq -e --argjson oid "$oid" '.id==$oid and .status=="READY"' "/tmp/$label-accept.json" >/dev/null
+  # The accept endpoint intentionally returns HTTP 200 with an empty body (void controller).
+  # Verify the persisted order state through the customer-facing API instead.
+  code=$(curl -sS -o "/tmp/$label-accepted-order.json" -w '%{http_code}' -H "Authorization: Bearer $customer" "$BASE/api/orders/$oid")
+  test "$code" = 200
+  jq -e --argjson oid "$oid" '.id==$oid and .status=="READY"' "/tmp/$label-accepted-order.json" >/dev/null
   stream_code=0
   curl -sS -N --max-time 2 -H "Authorization: Bearer $customer" "$BASE/api/orders/$oid/track" -o "/tmp/$label-track.sse" || stream_code=$?
   test "$stream_code" = 0 -o "$stream_code" = 28
