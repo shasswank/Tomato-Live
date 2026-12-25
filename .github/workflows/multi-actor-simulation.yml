@@ -1,0 +1,140 @@
+name: Tomato-Live Multi-Actor Simulation
+
+on:
+  push:
+    branches:
+      - integration/github-workflow
+    paths:
+      - ".github/workflows/multi-actor-simulation.yml"
+      - ".github/scripts/multi-actor-simulation.sh"
+      - "compose.production.yaml"
+      - "Dockerfile"
+      - "src/**"
+  workflow_dispatch:
+    inputs:
+      riders:
+        description: "Number of synthetic riders (1-20)"
+        required: true
+        default: "4"
+        type: number
+      restaurants:
+        description: "Number of synthetic restaurants (1-10)"
+        required: true
+        default: "3"
+        type: number
+      customers:
+        description: "Number of synthetic customers (1-50)"
+        required: true
+        default: "8"
+        type: number
+      orders:
+        description: "Number of complete order journeys (1-50; max 5 per customer)"
+        required: true
+        default: "12"
+        type: number
+      rider_capacity:
+        description: "Capacity per rider (1-5)"
+        required: true
+        default: "2"
+        type: number
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tomato-live-multi-actor-simulation
+  cancel-in-progress: false
+
+jobs:
+  simulate:
+    name: Isolated multi-actor production-stack simulation
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      POSTGRES_DB: tomato_live
+      TOMATO_DB_USERNAME: postgres
+      TOMATO_DB_PASSWORD: ci_postgres_password
+      TOMATO_JWT_SECRET: github-actions-simulation-jwt-secret-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ
+      TOMATO_PAYMENT_WEBHOOK_SECRET: whsec_aiopen_r2_test
+      TOMATO_RABBITMQ_USERNAME: tomato_ci
+      TOMATO_RABBITMQ_PASSWORD: tomato_ci_password
+      TOMATO_EVAL_ENABLED: "true"
+      SIM_RIDERS: ${{ inputs.riders || 4 }}
+      SIM_RESTAURANTS: ${{ inputs.restaurants || 3 }}
+      SIM_CUSTOMERS: ${{ inputs.customers || 8 }}
+      SIM_ORDERS: ${{ inputs.orders || 12 }}
+      SIM_RIDER_CAPACITY: ${{ inputs.rider_capacity || 2 }}
+
+    steps:
+      - name: Check out feature branch
+        uses: actions/checkout@v7
+        with:
+          ref: integration/github-workflow
+
+      - name: Validate simulation limits
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_range() {
+            local name="$1" value="$2" minimum="$3" maximum="$4"
+            [[ "$value" =~ ^[1-9][0-9]*$ ]] || { echo "$name must be a positive integer"; exit 2; }
+            (( value >= minimum && value <= maximum )) || { echo "$name must be between $minimum and $maximum"; exit 2; }
+          }
+          check_range SIM_RIDERS "$SIM_RIDERS" 1 20
+          check_range SIM_RESTAURANTS "$SIM_RESTAURANTS" 1 10
+          check_range SIM_CUSTOMERS "$SIM_CUSTOMERS" 1 50
+          check_range SIM_ORDERS "$SIM_ORDERS" 1 50
+          check_range SIM_RIDER_CAPACITY "$SIM_RIDER_CAPACITY" 1 5
+          (( SIM_ORDERS <= SIM_CUSTOMERS * 5 )) || { echo "Orders cannot exceed 5 per customer"; exit 2; }
+
+      - name: Validate production Compose configuration
+        run: docker compose -f compose.production.yaml config --quiet
+
+      - name: Build and start isolated application stack
+        run: docker compose -f compose.production.yaml up --build -d --wait --wait-timeout 180
+
+      - name: Wait for application readiness
+        shell: bash
+        run: |
+          set -euo pipefail
+          ready=0
+          for attempt in $(seq 1 90); do
+            status="$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8080/api/auth/me || true)"
+            if [ "$status" = "401" ]; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" = "1"
+
+      - name: Run real API multi-actor order journeys
+        shell: bash
+        run: |
+          set -euo pipefail
+          started_at="$(date +%s)"
+          bash .github/scripts/multi-actor-simulation.sh | tee /tmp/tomato-simulation.log
+          finished_at="$(date +%s)"
+          duration="$((finished_at - started_at))"
+          {
+            echo "## Tomato-Live multi-actor simulation"
+            echo
+            echo "- Result: **PASS**"
+            echo "- Riders: $SIM_RIDERS"
+            echo "- Restaurants: $SIM_RESTAURANTS"
+            echo "- Customers: $SIM_CUSTOMERS"
+            echo "- Completed order journeys: $SIM_ORDERS"
+            echo "- Rider capacity: $SIM_RIDER_CAPACITY"
+            echo "- Elapsed time: ${duration}s"
+            echo "- Test stack: isolated GitHub Actions Docker Compose environment"
+            echo "- Data: synthetic records existed only in the temporary CI database; stack is removed after the run."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Capture container diagnostics on failure
+        if: failure()
+        run: docker compose -f compose.production.yaml logs --no-color app postgres redis rabbitmq
+
+      - name: Show service status
+        if: always()
+        run: docker compose -f compose.production.yaml ps --all
+
+      - name: Destroy isolated test environment
+        if: always()
+        run: docker compose -f compose.production.yaml down --remove-orphans
