@@ -201,6 +201,16 @@ jobs:
       - name: Run two-customer two-restaurant two-rider evaluator lifecycle
         run: bash .github/scripts/evaluator-lifecycle.sh
 
+      - name: Run configurable multi-actor order simulation
+        shell: bash
+        env:
+          SIM_RIDERS: "4"
+          SIM_RESTAURANTS: "3"
+          SIM_CUSTOMERS: "8"
+          SIM_ORDERS: "12"
+          SIM_RIDER_CAPACITY: "2"
+        run: bash .github/scripts/multi-actor-simulation.sh
+
       - name: Verify M7 live AI support against Groq
         shell: bash
         run: bash .github/scripts/m7-ai-provider-smoke.sh
