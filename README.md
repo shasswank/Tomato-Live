@@ -98,7 +98,7 @@ The assessment routes are kept with their required HTTP methods and paths:
 Additional routes include POST /api/eval/actors, POST /api/payments/webhook, POST /api/riders/{id}/heartbeat, GET /api/riders/{id}/offers, and POST /api/support/ask. See docs/API.md for roles, request/response contracts, and authentication requirements.
 
 ## Interactive API Documentation
-When running locally, open http://localhost:8080/docs. OpenAPI JSON is available at http://localhost:8080/v3/api-docs. The public evaluation deployment is documented at https://15.207.21.55/docs; use the direct Swagger UI route https://15.207.21.55/swagger-ui/index.html if the short `/docs` redirect is unavailable.
+When running locally, open http://localhost:8080/docs. OpenAPI JSON is available at http://localhost:8080/v3/api-docs. The public evaluation deployment root (https://15.207.21.55/) returns a small anonymous service-status response with links to `/docs` and `/v3/api-docs`. Swagger UI is available at https://15.207.21.55/docs and directly at https://15.207.21.55/swagger-ui/index.html.
 
 ## Documentation
 - ARCHITECTURE.md — architecture diagram, data model, concurrency and trade-offs
