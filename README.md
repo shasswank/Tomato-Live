@@ -8,7 +8,7 @@ Real-time food ordering and delivery backend built with Java 21, Spring Boot 4.2
 - **Language / Framework:** Java 21, Spring Boot 4.2.1, Maven 3.9.x
 - **Database:** PostgreSQL 19, Flyway (V1–V5), Hibernate (ddl-auto=validate)
 - **Proximity & Presence:** Redis 7 (riders:geo + 60s rider heartbeat TTL keys)
-- **Messaging:** RabbitMQ (tomato.dispatch.exchange / tomato.dispatch.queue) + transactional outbox
+- **Messaging:** RabbitMQ exchange `tomato.dispatch.exchange`, queue `tomato.dispatch.queue`, routing key `order.ready`, dead-letter exchange `tomato.dispatch.dlx`, dead-letter queue `tomato.dispatch.dlq`, and dead-letter routing key `order.ready.dead`; transactional outbox
 - **Security:** Spring Security + stateless HS256 JWT (Nimbus via oauth2-resource-server) + BCrypt
 - **Testing:** JUnit 5, Mockito, Spring MockMvc, PostgreSQL/Redis/RabbitMQ-backed end-to-end tests
 
