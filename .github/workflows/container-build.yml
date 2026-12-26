@@ -2,9 +2,13 @@ name: Tomato-Live Container Build
 # Evaluator lifecycle is maintained in a dedicated script.
 
 on:
+  push:
+    branches:
+      - main
   pull_request:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: read
