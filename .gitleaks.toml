@@ -1,0 +1,10 @@
+# This exact value is a deterministic, non-production HS256 signing key used only in tests.
+# It is not an issued credential and is not used by any deployed environment.
+[allowlist]
+description = "Known dummy JWT signing key in controller and service unit tests"
+regexes = [
+  '''test-secret-key-at-least-32-bytes-long-1234'''
+]
+paths = [
+  '''^src/test/java/.*Test\.java$'''
+]
