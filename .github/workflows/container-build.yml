@@ -53,6 +53,11 @@ jobs:
             status="$(curl --silent --output /tmp/tomato-auth-response.json --write-out '%{http_code}' http://127.0.0.1:8080/api/auth/me || true)"
             if [ "$status" = "401" ]; then
               echo "Application is ready and rejects unauthenticated requests (HTTP 401)."
+
+          root_status="$(curl --silent --show-error --output /tmp/tomato-root-response.json --write-out '%{http_code}' http://127.0.0.1:8080/)"
+          test "$root_status" = "200"
+          jq -e '.service == "Tomato Live" and .status == "UP" and .docs == "/docs" and .openapi == "/v3/api-docs"' /tmp/tomato-root-response.json > /dev/null
+          echo "Public root service status (200) passed."
               break
             fi
             if [ "$attempt" -eq 90 ]; then
