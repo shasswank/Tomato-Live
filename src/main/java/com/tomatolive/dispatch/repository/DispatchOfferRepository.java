@@ -12,6 +12,8 @@ public interface DispatchOfferRepository
 
     List<DispatchOffer> findByOrderId(Long orderId);
 
+    List<DispatchOffer> findByRiderIdAndStatus(Long riderId, DispatchOffer.Status status);
+
     List<DispatchOffer> findByRiderIdAndStatusAndExpiresAtAfter(
             Long riderId,
             DispatchOffer.Status status,
