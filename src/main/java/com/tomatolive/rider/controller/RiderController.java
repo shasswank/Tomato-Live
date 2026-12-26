@@ -4,6 +4,7 @@ package com.tomatolive.rider.controller;
 import com.tomatolive.rider.dto.LocationUpdateResponse;
 import com.tomatolive.rider.dto.RiderHeartbeatResponse;
 import com.tomatolive.rider.dto.RiderOffersResponse;
+import com.tomatolive.rider.dto.RiderAcceptedOffersResponse;
 import com.tomatolive.rider.dto.UpdateLocationRequest;
 import com.tomatolive.rider.service.RiderOfferService;
 import com.tomatolive.rider.service.RiderService;
@@ -76,7 +77,7 @@ public class RiderController {
     }
 
     @PostMapping("/{id}/offers/{offerId}/accept")
-    public void acceptOffer(
+    public RiderAcceptedOffersResponse acceptOffer(
             @PathVariable Long id,
             @PathVariable Long offerId,
             @AuthenticationPrincipal Jwt jwt
@@ -84,7 +85,7 @@ public class RiderController {
         Long requesterUserId = Long.parseLong(jwt.getSubject());
         boolean isAdmin = "ADMIN".equals(jwt.getClaimAsString("role"));
 
-        riderOfferService.acceptOffer(
+        return riderOfferService.acceptOffer(
                 id,
                 offerId,
                 requesterUserId,
