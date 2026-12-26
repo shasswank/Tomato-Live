@@ -8,6 +8,7 @@ import com.tomatolive.order.entity.Order;
 import com.tomatolive.order.entity.OrderStatus;
 import com.tomatolive.order.repository.OrderRepository;
 import com.tomatolive.rider.dto.RiderOffersResponse;
+import com.tomatolive.rider.dto.RiderAcceptedOffersResponse;
 import com.tomatolive.rider.entity.Rider;
 import com.tomatolive.rider.repository.RiderRepository;
 import com.tomatolive.tracking.event.OrderTrackingChangedEvent;
@@ -19,6 +20,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 public class RiderOfferService {
@@ -81,7 +84,7 @@ public class RiderOfferService {
     }
 
     @Transactional
-    public void acceptOffer(
+    public RiderAcceptedOffersResponse acceptOffer(
             Long riderId,
             Long offerId,
             Long requesterUserId,
@@ -188,5 +191,31 @@ public class RiderOfferService {
         dispatchOfferRepository.save(offer);
 
         eventPublisher.publishEvent(new OrderTrackingChangedEvent(order.getId()));
+
+        return getAcceptedOffers(riderId);
+    }
+
+    private RiderAcceptedOffersResponse getAcceptedOffers(Long riderId) {
+        var acceptedOffers = dispatchOfferRepository.findByRiderIdAndStatus(
+                riderId, DispatchOffer.Status.ACCEPTED
+        );
+        var ordersById = orderRepository.findAllById(
+                acceptedOffers.stream().map(DispatchOffer::getOrderId).toList()
+        ).stream().collect(Collectors.toMap(Order::getId, order -> order));
+
+        var activeAcceptedOffers = acceptedOffers.stream()
+                .map(offer -> Map.entry(offer, ordersById.get(offer.getOrderId())))
+                .filter(entry -> entry.getValue() != null)
+                .filter(entry -> entry.getValue().getStatus() == OrderStatus.READY
+                        || entry.getValue().getStatus() == OrderStatus.PICKED_UP)
+                .map(entry -> new RiderAcceptedOffersResponse.AcceptedOffer(
+                        entry.getKey().getId(),
+                        entry.getValue().getId(),
+                        entry.getValue().getStatus().name(),
+                        entry.getValue().getTotal()
+                ))
+                .toList();
+
+        return new RiderAcceptedOffersResponse(activeAcceptedOffers);
     }
 }
