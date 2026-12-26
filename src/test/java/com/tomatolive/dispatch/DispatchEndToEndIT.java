@@ -20,6 +20,7 @@ import com.tomatolive.payment.service.PaymentWebhookService;
 import com.tomatolive.payment.service.WebhookSignatureVerifier;
 import com.tomatolive.restaurant.service.RestaurantLocationService;
 import com.tomatolive.rider.entity.Rider;
+import com.tomatolive.rider.dto.RiderOffersResponse;
 import com.tomatolive.rider.repository.RiderRepository;
 import com.tomatolive.rider.service.RiderLocationStore;
 import com.tomatolive.rider.service.RiderOfferService;
@@ -153,6 +154,87 @@ class DispatchEndToEndIT {
         orderService.updateOrderStatus(order.getId(), OrderStatus.PICKED_UP, nearRider.getUserId(), Role.RIDER);
         orderService.updateOrderStatus(order.getId(), OrderStatus.DELIVERED, nearRider.getUserId(), Role.RIDER);
         assertEquals(0, riderRepository.findById(nearRider.getId()).orElseThrow().getActiveOrders());
+    }
+
+    @Test
+    void refreshingRiderLocationDoesNotRemovePendingOfferAndThreeRidersReceiveSequentialOffers() throws Exception {
+        AuthResponse customer = registerUser("E2E Location Refresh Customer", Role.CUSTOMER);
+        AuthResponse restaurant = registerUser("E2E Location Refresh Restaurant", Role.RESTAURANT);
+        restaurantLocationService.saveOrUpdateLocation(restaurant.userId(), BASE_LAT, BASE_LNG);
+
+        Rider rider1 = createOnlineRider("E2E Refresh Rider 1", 2, BASE_LAT, BASE_LNG);
+        Rider rider2 = createOnlineRider("E2E Refresh Rider 2", 2, BASE_LAT + 0.005, BASE_LNG + 0.005);
+        Rider rider3 = createOnlineRider("E2E Refresh Rider 3", 2, BASE_LAT + 0.01, BASE_LNG + 0.01);
+
+        Order order = placePayAcceptAndMarkReady(
+                customer.userId(), restaurant.userId(), new BigDecimal("325.00")
+        );
+
+        DispatchOffer firstOffer = awaitPendingOffer(order.getId(), Duration.ofSeconds(8));
+        assertEquals(rider1.getId(), firstOffer.getRiderId());
+
+        RiderOffersResponse firstBeforeRefresh = riderOfferService.getActiveOffers(
+                rider1.getId(), rider1.getUserId(), false
+        );
+        assertTrue(firstBeforeRefresh.offers().stream()
+                .anyMatch(offer -> offer.offerId().equals(firstOffer.getId())
+                        && offer.orderId().equals(order.getId())));
+
+        // Reproduce the reported Postman sequence: refresh GPS after READY while
+        // the 30-second offer is still pending, then immediately fetch offers.
+        riderService.updateLocation(
+                rider1.getId(), BASE_LAT + 0.0001, BASE_LNG + 0.0001,
+                rider1.getUserId(), false
+        );
+        riderService.heartbeat(rider1.getId(), rider1.getUserId(), false);
+
+        RiderOffersResponse firstAfterRefresh = riderOfferService.getActiveOffers(
+                rider1.getId(), rider1.getUserId(), false
+        );
+        assertTrue(firstAfterRefresh.offers().stream()
+                        .anyMatch(offer -> offer.offerId().equals(firstOffer.getId())
+                                && offer.orderId().equals(order.getId())),
+                "Refreshing GPS must not remove a pending, unexpired offer");
+
+        // Expire deterministically rather than sleeping for the production 30s TTL.
+        expireNow(firstOffer);
+        expiryService.processExpiredOffers();
+
+        DispatchOffer secondOffer = dispatchOfferRepository
+                .findByOrderIdAndStatus(order.getId(), DispatchOffer.Status.PENDING)
+                .orElseThrow(() -> new AssertionError("Expected second rider offer"));
+        assertEquals(rider2.getId(), secondOffer.getRiderId());
+
+        riderService.updateLocation(
+                rider2.getId(), BASE_LAT + 0.0051, BASE_LNG + 0.0051,
+                rider2.getUserId(), false
+        );
+        riderService.heartbeat(rider2.getId(), rider2.getUserId(), false);
+        RiderOffersResponse secondAfterRefresh = riderOfferService.getActiveOffers(
+                rider2.getId(), rider2.getUserId(), false
+        );
+        assertTrue(secondAfterRefresh.offers().stream()
+                        .anyMatch(offer -> offer.offerId().equals(secondOffer.getId())),
+                "Refreshing the second rider's GPS must preserve its pending offer");
+
+        expireNow(secondOffer);
+        expiryService.processExpiredOffers();
+
+        DispatchOffer thirdOffer = dispatchOfferRepository
+                .findByOrderIdAndStatus(order.getId(), DispatchOffer.Status.PENDING)
+                .orElseThrow(() -> new AssertionError("Expected third rider offer"));
+        assertEquals(rider3.getId(), thirdOffer.getRiderId());
+        assertTrue(riderOfferService.getActiveOffers(
+                rider3.getId(), rider3.getUserId(), false
+        ).offers().stream().anyMatch(offer -> offer.offerId().equals(thirdOffer.getId())));
+    }
+
+    private void expireNow(DispatchOffer offer) {
+        OffsetDateTime past = OffsetDateTime.now(ZoneOffset.UTC).minusSeconds(5);
+        jdbcTemplate.update(
+                "UPDATE dispatch_offers SET expires_at = ? WHERE id = ?",
+                past, offer.getId()
+        );
     }
 
     @Test
