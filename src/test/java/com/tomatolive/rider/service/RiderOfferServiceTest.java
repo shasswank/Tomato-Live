@@ -97,9 +97,14 @@ class RiderOfferServiceTest {
         when(orderRepository.findByIdForUpdate(55L)).thenReturn(Optional.of(order));
         when(riderRepository.findByIdForUpdate(9L)).thenReturn(Optional.of(rider));
 
+        DispatchOffer previouslyAccepted = offer(102L, 56L, 9L, OffsetDateTime.now(ZoneOffset.UTC).plusSeconds(25));
+        Order deliveredOrder = new Order();
+        ReflectionTestUtils.setField(deliveredOrder, "id", 56L);
+        deliveredOrder.setStatus(OrderStatus.DELIVERED);
+
         when(dispatchOfferRepository.findByRiderIdAndStatus(9L, DispatchOffer.Status.ACCEPTED))
-                .thenReturn(List.of(offer));
-        when(orderRepository.findAllById(List.of(55L))).thenReturn(List.of(order));
+                .thenReturn(List.of(offer, previouslyAccepted));
+        when(orderRepository.findAllById(List.of(55L, 56L))).thenReturn(List.of(order, deliveredOrder));
 
         RiderAcceptedOffersResponse response = riderOfferService.acceptOffer(9L, 101L, 21L, false);
 
