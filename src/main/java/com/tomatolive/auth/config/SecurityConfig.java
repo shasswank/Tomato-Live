@@ -99,11 +99,14 @@ public class SecurityConfig {
                         // Allow async SSE completion/timeout dispatches after initial REQUEST authorization
                         .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
 
-                        // Public endpoints (auth, HMAC-signed webhook, env-flagged eval endpoint, API docs)
+                        // Public root service status and documentation entry points
+                        .requestMatchers(HttpMethod.GET, "/").permitAll()
+                        .requestMatchers("/docs", "/docs/**", "/swagger-ui/**", "/v3/api-docs/**", "/error").permitAll()
+
+                        // Public endpoints (auth, HMAC-signed webhook, env-flagged eval endpoint)
                         .requestMatchers("/api/auth/register", "/api/auth/login").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/payments/webhook").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/eval/actors").permitAll()
-                        .requestMatchers("/docs", "/docs/**", "/swagger-ui/**", "/v3/api-docs/**", "/error").permitAll()
 
                         // Orders
                         .requestMatchers(HttpMethod.POST, "/api/orders").hasRole("CUSTOMER")
