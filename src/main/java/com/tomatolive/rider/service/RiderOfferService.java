@@ -20,8 +20,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.Map;
 
 @Service
 public class RiderOfferService {
@@ -204,8 +204,11 @@ public class RiderOfferService {
         ).stream().collect(Collectors.toMap(Order::getId, order -> order));
 
         var activeAcceptedOffers = acceptedOffers.stream()
-                .map(offer -> Map.entry(offer, ordersById.get(offer.getOrderId())))
-                .filter(entry -> entry.getValue() != null)
+                .filter(offer -> ordersById.containsKey(offer.getOrderId()))
+                .map(offer -> {
+                    Order acceptedOrder = ordersById.get(offer.getOrderId());
+                    return Map.entry(offer, acceptedOrder);
+                })
                 .filter(entry -> entry.getValue().getStatus() == OrderStatus.READY
                         || entry.getValue().getStatus() == OrderStatus.PICKED_UP)
                 .map(entry -> new RiderAcceptedOffersResponse.AcceptedOffer(
