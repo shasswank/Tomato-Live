@@ -102,6 +102,7 @@ When running locally, open http://localhost:8080/docs. OpenAPI JSON is available
 
 ## Documentation
 - ARCHITECTURE.md — architecture diagram, data model, concurrency and trade-offs
+- AI_USAGE_LOG.md — transparent record of AI assistance and human verification
 - docs/API.md — REST endpoints and contracts
 - docs/TESTING.md — test categories, prerequisites, commands and CI evidence
 - docs/DECISIONS.md — engineering decisions and trade-offs
