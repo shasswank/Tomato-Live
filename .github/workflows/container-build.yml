@@ -108,6 +108,10 @@ jobs:
           curl --fail --silent --show-error http://127.0.0.1:8080/v3/api-docs -o /tmp/tomato-openapi.json
           jq -e '.openapi and (.paths | has("/api/orders") and has("/api/orders/{id}") and has("/api/orders/{id}/status") and has("/api/orders/{id}/track") and has("/api/riders/{id}/location") and has("/api/riders/{id}/offers") and has("/api/riders/{id}/offers/{offerId}/accept") and has("/api/payments/webhook") and has("/api/eval/actors") and has("/api/support/ask"))' /tmp/tomato-openapi.json > /dev/null
 
+          jq -e '[.paths["/api/orders"].post.parameters[]?.name] | any(. == "Idempotency-Key")' /tmp/tomato-openapi.json > /dev/null
+          jq -e '[.paths["/api/riders/{id}/offers/{offerId}/accept"].post.responses["200"].content[]?.schema["$ref"]] | any(. == "#/components/schemas/RiderAcceptedOffersResponse")' /tmp/tomato-openapi.json > /dev/null
+          jq -e '.components.schemas.RiderAcceptedOffersResponse.properties.accepted_offers.type == "array"' /tmp/tomato-openapi.json > /dev/null
+
           near_lat=28.6139
           near_lng=77.2090
           jq -n --argjson lat "$near_lat" --argjson lng "$near_lng" \
