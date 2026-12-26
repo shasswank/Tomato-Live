@@ -5,6 +5,7 @@ import com.tomatolive.common.exception.ResourceNotFoundException;
 import com.tomatolive.rider.dto.LocationUpdateResponse;
 import com.tomatolive.rider.dto.RiderHeartbeatResponse;
 import com.tomatolive.rider.dto.RiderOffersResponse;
+import com.tomatolive.rider.dto.RiderAcceptedOffersResponse;
 import com.tomatolive.rider.service.RiderService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -158,9 +159,18 @@ class RiderControllerTest {
                 .andExpect(jsonPath("$.offers[0].offer_id").value(101))
                 .andExpect(jsonPath("$.offers[0].order_id").value(21));
 
+        when(riderOfferService.acceptOffer(9L, 101L, 21L, false))
+                .thenReturn(new RiderAcceptedOffersResponse(List.of(
+                        new RiderAcceptedOffersResponse.AcceptedOffer(101L, 21L, "READY", new java.math.BigDecimal("250.00"))
+                )));
+
         mockMvc.perform(post("/api/riders/9/offers/101/accept")
                         .with(jwtWithRole("21", "RIDER")))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accepted_offers[0].offer_id").value(101))
+                .andExpect(jsonPath("$.accepted_offers[0].order_id").value(21))
+                .andExpect(jsonPath("$.accepted_offers[0].order_status").value("READY"))
+                .andExpect(jsonPath("$.accepted_offers[0].total").value(250.00));
 
         verify(riderOfferService).acceptOffer(9L, 101L, 21L, false);
     }

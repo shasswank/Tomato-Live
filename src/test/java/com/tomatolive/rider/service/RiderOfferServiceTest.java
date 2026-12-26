@@ -7,6 +7,7 @@ import com.tomatolive.order.entity.Order;
 import com.tomatolive.order.entity.OrderStatus;
 import com.tomatolive.order.repository.OrderRepository;
 import com.tomatolive.rider.dto.RiderOffersResponse;
+import com.tomatolive.rider.dto.RiderAcceptedOffersResponse;
 import com.tomatolive.rider.entity.Rider;
 import com.tomatolive.rider.repository.RiderRepository;
 import com.tomatolive.tracking.event.OrderTrackingChangedEvent;
@@ -96,8 +97,21 @@ class RiderOfferServiceTest {
         when(orderRepository.findByIdForUpdate(55L)).thenReturn(Optional.of(order));
         when(riderRepository.findByIdForUpdate(9L)).thenReturn(Optional.of(rider));
 
-        riderOfferService.acceptOffer(9L, 101L, 21L, false);
+        DispatchOffer previouslyAccepted = offer(102L, 56L, 9L, OffsetDateTime.now(ZoneOffset.UTC).plusSeconds(25));
+        Order deliveredOrder = new Order();
+        ReflectionTestUtils.setField(deliveredOrder, "id", 56L);
+        deliveredOrder.setStatus(OrderStatus.DELIVERED);
 
+        when(dispatchOfferRepository.findByRiderIdAndStatus(9L, DispatchOffer.Status.ACCEPTED))
+                .thenReturn(List.of(offer, previouslyAccepted));
+        when(orderRepository.findAllById(List.of(55L, 56L))).thenReturn(List.of(order, deliveredOrder));
+
+        RiderAcceptedOffersResponse response = riderOfferService.acceptOffer(9L, 101L, 21L, false);
+
+        assertEquals(1, response.acceptedOffers().size());
+        assertEquals(101L, response.acceptedOffers().get(0).offerId());
+        assertEquals(55L, response.acceptedOffers().get(0).orderId());
+        assertEquals("READY", response.acceptedOffers().get(0).orderStatus());
         assertEquals(9L, order.getAssignedRiderId());
         assertEquals(OrderStatus.READY, order.getStatus());
         assertEquals(2, rider.getActiveOrders());
