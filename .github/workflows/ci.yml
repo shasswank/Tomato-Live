@@ -1,6 +1,9 @@
 name: Tomato-Live CI
 
 on:
+  push:
+    branches:
+      - main
   pull_request:
     branches:
       - main

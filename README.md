@@ -1,6 +1,6 @@
 # Tomato-Live
 
-[![Tomato-Live CI](https://github.com/shasswank/Tomato-Live/actions/workflows/ci.yml/badge.svg?branch=integration/github-workflow)](https://github.com/shasswank/Tomato-Live/actions/workflows/ci.yml) [![Container Build](https://github.com/shasswank/Tomato-Live/actions/workflows/container-build.yml/badge.svg?branch=integration/github-workflow)](https://github.com/shasswank/Tomato-Live/actions/workflows/container-build.yml)
+[![Tomato-Live CI](https://github.com/shasswank/Tomato-Live/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/shasswank/Tomato-Live/actions/workflows/ci.yml) [![Container Build](https://github.com/shasswank/Tomato-Live/actions/workflows/container-build.yml/badge.svg?branch=integration/github-workflow)](https://github.com/shasswank/Tomato-Live/actions/workflows/container-build.yml)
 
 Real-time food ordering and delivery backend built with Java 21, Spring Boot 4.2.1, PostgreSQL 19, Redis 7 (GEO + TTL heartbeats), and RabbitMQ using a modular monolith architecture.
 
@@ -8,7 +8,7 @@ Real-time food ordering and delivery backend built with Java 21, Spring Boot 4.2
 - **Language / Framework:** Java 21, Spring Boot 4.2.1, Maven 3.9.x
 - **Database:** PostgreSQL 19, Flyway (V1–V5), Hibernate (ddl-auto=validate)
 - **Proximity & Presence:** Redis 7 (riders:geo + 60s rider heartbeat TTL keys)
-- **Messaging:** RabbitMQ (tomato.dispatch.exchange / tomato.dispatch.queue) + transactional outbox
+- **Messaging:** RabbitMQ exchange `tomato.dispatch.exchange`, queue `tomato.dispatch.queue`, routing key `order.ready`, dead-letter exchange `tomato.dispatch.dlx`, dead-letter queue `tomato.dispatch.dlq`, and dead-letter routing key `order.ready.dead`; transactional outbox
 - **Security:** Spring Security + stateless HS256 JWT (Nimbus via oauth2-resource-server) + BCrypt
 - **Testing:** JUnit 5, Mockito, Spring MockMvc, PostgreSQL/Redis/RabbitMQ-backed end-to-end tests
 
@@ -60,7 +60,7 @@ There are no permanent shared test usernames, passwords, or JWTs committed to th
     "rider_capacity": 2
   }
   ```
-- The response supplies synthetic actor IDs and JWTs. Store tokens only in a local Postman environment or CI secret store; never commit or publish them.
+- The response supplies synthetic actor IDs and JWTs. These are generated per request, not permanent demo credentials. Store tokens only in a local Postman environment or CI secret store; never commit or publish them. For a clean test run, create fresh synthetic actors in a local/test deployment, then use each returned role-specific token as a Bearer token. Do not use real customer accounts or production orders for evaluator demonstrations.
 - For ordinary local accounts, use POST /api/auth/register followed by POST /api/auth/login. Public registration supports CUSTOMER, RESTAURANT, and RIDER; ADMIN self-registration is blocked.
 - The evaluator payment webhook uses the exact public test secret whsec_aiopen_r2_test. Never use it with a real payment provider.
 
@@ -77,7 +77,7 @@ Status reflects implementation and automated checks recorded in this repository;
 | Rider GPS, Redis GEO, 60-second heartbeat/offline detection | Implemented; integration coverage |
 | Transactional outbox, RabbitMQ dispatch, 30-second offers | Implemented; dispatch integration tests |
 | Capacity reservation, concurrent acceptance and expiry/redispatch | Implemented; dedicated integration tests |
-| Rider acceptance response with active accepted orders | Implemented on QA branch; controller/service tests |
+| Rider acceptance response with active accepted orders | Implemented on `main`; returns `accepted_offers` for READY/PICKED_UP orders; controller/service tests |
 | PICKED_UP and DELIVERED lifecycle; rider capacity release | Implemented; delivery lifecycle covered by integration tests |
 | Order tracking using Server-Sent Events (SSE) | Implemented; tracking integration tests |
 | AI order support at POST /api/support/ask | Optional; requires TOMATO_OPENAI_API_KEY; automated tests use a mocked provider |
@@ -98,7 +98,7 @@ The assessment routes are kept with their required HTTP methods and paths:
 Additional routes include POST /api/eval/actors, POST /api/payments/webhook, POST /api/riders/{id}/heartbeat, GET /api/riders/{id}/offers, and POST /api/support/ask. See docs/API.md for roles, request/response contracts, and authentication requirements.
 
 ## Interactive API Documentation
-When running locally, open http://localhost:8080/docs. OpenAPI JSON is available at http://localhost:8080/v3/api-docs.
+When running locally, open http://localhost:8080/docs. OpenAPI JSON is available at http://localhost:8080/v3/api-docs. The public evaluation deployment root (https://15.207.21.55/) returns a small anonymous service-status response with links to `/docs` and `/v3/api-docs`. Swagger UI is available at https://15.207.21.55/docs and directly at https://15.207.21.55/swagger-ui/index.html.
 
 ## Documentation
 - ARCHITECTURE.md — architecture diagram, data model, concurrency and trade-offs

@@ -2,9 +2,13 @@ name: Tomato-Live Container Build
 # Evaluator lifecycle is maintained in a dedicated script.
 
 on:
+  push:
+    branches:
+      - main
   pull_request:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -49,6 +53,11 @@ jobs:
             status="$(curl --silent --output /tmp/tomato-auth-response.json --write-out '%{http_code}' http://127.0.0.1:8080/api/auth/me || true)"
             if [ "$status" = "401" ]; then
               echo "Application is ready and rejects unauthenticated requests (HTTP 401)."
+
+          root_status="$(curl --silent --show-error --output /tmp/tomato-root-response.json --write-out '%{http_code}' http://127.0.0.1:8080/)"
+          test "$root_status" = "200"
+          jq -e '.service == "Tomato Live" and .status == "UP" and .docs == "/docs" and .openapi == "/v3/api-docs"' /tmp/tomato-root-response.json > /dev/null
+          echo "Public root service status (200) passed."
               break
             fi
             if [ "$attempt" -eq 90 ]; then
@@ -103,6 +112,10 @@ jobs:
           grep -qi 'swagger-ui' /tmp/tomato-swagger-ui.html
           curl --fail --silent --show-error http://127.0.0.1:8080/v3/api-docs -o /tmp/tomato-openapi.json
           jq -e '.openapi and (.paths | has("/api/orders") and has("/api/orders/{id}") and has("/api/orders/{id}/status") and has("/api/orders/{id}/track") and has("/api/riders/{id}/location") and has("/api/riders/{id}/offers") and has("/api/riders/{id}/offers/{offerId}/accept") and has("/api/payments/webhook") and has("/api/eval/actors") and has("/api/support/ask"))' /tmp/tomato-openapi.json > /dev/null
+
+          jq -e '[.paths["/api/orders"].post.parameters[]?.name] | any(. == "Idempotency-Key")' /tmp/tomato-openapi.json > /dev/null
+          jq -e '[.paths["/api/riders/{id}/offers/{offerId}/accept"].post.responses["200"].content[]?.schema["$ref"]] | any(. == "#/components/schemas/RiderAcceptedOffersResponse")' /tmp/tomato-openapi.json > /dev/null
+          jq -e '.components.schemas.RiderAcceptedOffersResponse.properties.accepted_offers.type == "array"' /tmp/tomato-openapi.json > /dev/null
 
           near_lat=28.6139
           near_lng=77.2090

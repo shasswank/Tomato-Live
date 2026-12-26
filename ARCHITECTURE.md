@@ -4,7 +4,7 @@ This is the submission-facing architecture overview. Detailed implementation not
 
 ## System Overview
 
-Tomato-Live is a Java 21 / Spring Boot modular monolith. PostgreSQL is the source of truth for orders, users, payments, rider and restaurant records, and dispatch offers. Redis supports rider proximity and online-presence lookups. RabbitMQ carries asynchronous order-ready dispatch events. A transactional outbox bridges PostgreSQL transactions and message publication.
+Tomato-Live is a Java 21 / Spring Boot modular monolith. PostgreSQL is the source of truth for orders, users, payments, rider and restaurant records, and dispatch offers. Redis supports rider proximity and online-presence lookups. RabbitMQ carries asynchronous order-ready dispatch events using the exact exchange `tomato.dispatch.exchange`, queue `tomato.dispatch.queue`, and routing key `order.ready`; dead letters use `tomato.dispatch.dlx`, `tomato.dispatch.dlq`, and `order.ready.dead`. A transactional outbox bridges PostgreSQL transactions and message publication.
 
 ```mermaid
 flowchart LR
@@ -63,6 +63,19 @@ Core concepts:
 - **Tracking event**: order lifecycle and rider-location updates used to notify the SSE stream.
 
 The ER diagram is a logical domain view, not a literal one-to-one rendering of every physical column or foreign-key name.
+
+## Messaging Contract
+
+| Purpose | Exact RabbitMQ name |
+|---|---|
+| Dispatch exchange | `tomato.dispatch.exchange` |
+| Dispatch queue | `tomato.dispatch.queue` |
+| Dispatch routing key | `order.ready` |
+| Dead-letter exchange | `tomato.dispatch.dlx` |
+| Dead-letter queue | `tomato.dispatch.dlq` |
+| Dead-letter routing key | `order.ready.dead` |
+
+These names match `RabbitMQConfig` and are kept unchanged.
 
 ## Key Flows
 

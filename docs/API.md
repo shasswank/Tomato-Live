@@ -58,7 +58,23 @@ Required header: `X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>
 | `POST` | `/api/riders/{id}/location` | Owner `RIDER` / `ADMIN` | Persist GPS in PostgreSQL; after commit, update Redis GEO + refresh the 60s heartbeat TTL (best-effort) |
 | `POST` | `/api/riders/{id}/heartbeat` | Owner `RIDER` / `ADMIN` | Refresh/restore Redis GEO membership and 60s TTL using last saved GPS (no DB write; repairs a missed cache update) |
 | `GET` | `/api/riders/{id}/offers` | Owner `RIDER` / `ADMIN` | List active unexpired `PENDING` offers (`{ "offers": [{ "offer_id", "order_id" }] }`) |
-| `POST` | `/api/riders/{id}/offers/{offerId}/accept` | Owner `RIDER` / `ADMIN` | Atomically accept offer, assign rider, increment `active_orders` |
+| `POST` | `/api/riders/{id}/offers/{offerId}/accept` | Owner `RIDER` / `ADMIN` | Atomically accept offer, assign rider, increment `active_orders`, and return the rider's undelivered accepted orders |
+
+Successful acceptance response:
+```json
+{
+  "accepted_offers": [
+    {
+      "offer_id": 101,
+      "order_id": 21,
+      "order_status": "READY",
+      "total": 250.00
+    }
+  ]
+}
+```
+
+`accepted_offers` includes orders in `READY` or `PICKED_UP`; delivered and cancelled orders are excluded. An empty list means the rider currently has no accepted, undelivered orders.
 
 ## AI Order Support
 | Method | Endpoint | Role | Purpose |
